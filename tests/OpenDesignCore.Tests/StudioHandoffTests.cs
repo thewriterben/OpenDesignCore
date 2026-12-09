@@ -352,14 +352,15 @@ public sealed class StudioHandoffTests : IDisposable
     {
         long nRunId = NSeedRun();
         using StudioStub oStub = OStartStub(
-            strProposeResponse: """{"detail":"resolves outside the staging directory"}""",
+            strProposeResponse: """{"detail":"no file named part.gcode in the staging directory"}""",
             nProposeStatus: 400);
         string strUrl = oStub.StrUrl;
+        // A name ODC's own check accepts, so the refusal is the studio's.
         HandoffException oEx = Assert.Throws<HandoffException>(() =>
             TAgainst(oStub, () => StudioHandoff.Execute(
                 StrArtifactsDir, StrLedgerPath, nRunId, StrStageDir, strUrl,
                 strGcodeFilename: null, bOffline: false,
-                strUploadFilename: "../escape.gcode")));
+                strUploadFilename: "part.gcode")));
 
         Assert.Contains("gcode_upload proposal", oEx.Message);
         Assert.Contains("staging directory", oEx.Message);

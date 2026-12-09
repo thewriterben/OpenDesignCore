@@ -277,15 +277,26 @@ public sealed class OdcTools
     public static string HandoffToStudio(
         [Description("Ledger run id to hand off.")] long runId,
         [Description("Staging directory for the STL, relative to the working root.")] string stageDir,
-        [Description("Optional: filename of already-sliced G-code on the printer. Omit to stage only.")] string? gcodeFilename = null)
+        [Description("Optional: filename of already-sliced G-code on the printer, a relative path such as 'part.gcode' or 'jobs/part.gcode'. Omit to stage only.")] string? gcodeFilename = null)
     {
         // The address is the operator's (ADR-0025), read before anything is
         // staged so a misconfigured server refuses without side effects.
         string strStudioUrl = StudioConfig.StrFromEnvironment();
         string strStage = McpGuard.StrResolveInsideRoot(StrRoot, stageDir);
-        HandoffResult oResult = StudioHandoff.Execute(
-            StrArtifactsDir, StrLedgerPath, runId, strStage, strStudioUrl,
-            gcodeFilename, bOffline: false);
+        HandoffResult oResult;
+        try
+        {
+            oResult = StudioHandoff.Execute(
+                StrArtifactsDir, StrLedgerPath, runId, strStage, strStudioUrl,
+                gcodeFilename, bOffline: false);
+        }
+        catch (HandoffException e)
+        {
+            // The SDK passes a caller only an McpException's message. A refused
+            // filename, an unknown run or the studio's refusal is something the
+            // caller can correct, so it gets the reason.
+            throw new McpGuardException(e.Message);
+        }
 
         return StrJson(new
         {
