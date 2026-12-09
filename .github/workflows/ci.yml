@@ -67,6 +67,22 @@ jobs:
       - name: Test
         run: dotnet test OpenDesignCore.sln -c Release --no-build
 
+      # Both executables set InvariantGlobalization; the test host does not,
+      # so the step above runs every culture-sensitive call with ICU, which
+      # nothing ships with. Without ICU, string.Normalize returns its input
+      # and culture-aware comparisons are ordinal, so a call that needs ICU
+      # passes above and does nothing in use; the CompatibilityFold entry in
+      # CHANGELOG.md records a draft that did exactly that. This runs the
+      # suite again the way the executables run. The one test left out holds
+      # CompatibilityFold's table to ICU's NFKC, so it needs ICU, and fails
+      # saying so without it.
+      - name: Test (invariant globalization)
+        env:
+          DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1'
+        run: >
+          dotnet test OpenDesignCore.sln -c Release --no-build
+          --filter "FullyQualifiedName!~TheTableIsIcuNfkcForEveryAssignedCodePoint"
+
       # Reference cases report their measured deviation even when they pass
       # (tests/reference/README.md), but that output only surfaces at detailed
       # verbosity, and running the whole suite that way buries it under 133
