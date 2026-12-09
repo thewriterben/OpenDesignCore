@@ -273,16 +273,18 @@ public sealed class OdcTools
     }
 
     [McpServerTool(Name = "handoff_to_studio")]
-    [Description("Stage a run's artifact for fabrication and, if sliced G-code is named, PROPOSE the print to AdvancedStudio. This never starts a print: a human approves in the studio dashboard. This server has no approval tool.")]
+    [Description("Stage a run's artifact for fabrication and, if sliced G-code is named, PROPOSE the print to AdvancedStudio. This never starts a print: a human approves in the studio dashboard. This server has no approval tool. The studio's address is set by the operator, not by the caller.")]
     public static string HandoffToStudio(
         [Description("Ledger run id to hand off.")] long runId,
         [Description("Staging directory for the STL, relative to the working root.")] string stageDir,
-        [Description("Studio base URL (default http://localhost:8770).")] string studioUrl = "http://localhost:8770",
         [Description("Optional: filename of already-sliced G-code on the printer. Omit to stage only.")] string? gcodeFilename = null)
     {
+        // The address is the operator's (ADR-0025), read before anything is
+        // staged so a misconfigured server refuses without side effects.
+        string strStudioUrl = StudioConfig.StrFromEnvironment();
         string strStage = McpGuard.StrResolveInsideRoot(StrRoot, stageDir);
         HandoffResult oResult = StudioHandoff.Execute(
-            StrArtifactsDir, StrLedgerPath, runId, strStage, studioUrl.TrimEnd('/'),
+            StrArtifactsDir, StrLedgerPath, runId, strStage, strStudioUrl,
             gcodeFilename, bOffline: false);
 
         return StrJson(new
@@ -292,6 +294,9 @@ public sealed class OdcTools
             staged_path = oResult.StagedStlPath,
             proposal_id = oResult.ProposalId,
             will_run = oResult.WillRun,
+            // Where it went, so a caller that tried to name an address (the SDK
+            // drops that argument unseen) can see it was not used.
+            studio_url = strStudioUrl,
             note = oResult.ProposalId.Length > 0
                 ? "Proposed only. A human must approve it in the AdvancedStudio dashboard."
                 : "Staged only. Slice it, then call again with gcode_filename to propose the print.",
