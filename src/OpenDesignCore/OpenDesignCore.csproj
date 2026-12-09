@@ -31,4 +31,10 @@
     <EmbeddedResource Include="Rendering\blender_thumbnail.py" LogicalName="blender_thumbnail.py" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- CompatibilityFoldTests holds the internal fold table to ICU, which
+         this executable runs without (InvariantGlobalization above). -->
+    <InternalsVisibleTo Include="OpenDesignCore.Tests" />
+  </ItemGroup>
+
 </Project>

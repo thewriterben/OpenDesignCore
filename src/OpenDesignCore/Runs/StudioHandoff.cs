@@ -54,6 +54,11 @@ public static class StudioHandoff
         bool bOffline,
         string? strUploadFilename = null)
     {
+        // Before the ledger is opened: a refused name leaves nothing staged,
+        // recorded or sent.
+        PrinterFilename.Check(strGcodeFilename, "The filename to print");
+        PrinterFilename.Check(strUploadFilename, "The filename to upload");
+
         using Ledger oLedger = new(strLedgerPath);
         RunRecord oRun = oLedger.ORunById(nRunId)
             ?? throw new HandoffException($"Run {nRunId} not found in {strLedgerPath}.");
