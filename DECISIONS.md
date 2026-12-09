@@ -703,3 +703,26 @@ The user's stated goal for the project is exactly this situation: a part with us
 - The check is only as good as the features, and the vendor model omits the camera module and the display. The result says so every time rather than letting "no violations" stand for "fits".
 - Unknown access depths block a pass until someone measures them or explicitly accepts them. That is friction on purpose: the USB port was exactly such an unknown.
 - Every future fixture generator gets this check by calling one function with a placement it already knows, which is where "reliable" comes from.
+
+## ADR-0025 - The agent may propose a print; it may not choose where the proposal goes
+
+**Date:** 2026-12-09
+**Status:** accepted. Extends ADR-0018's reasoning from a tolerance to an address; ADR-0009 (propose only) stands unchanged.
+
+**Context.** `handoff_to_studio` took `studioUrl` as a parameter, defaulting to `http://localhost:8770`, and sent `GET /api/state` and `POST /api/propose` to whatever the caller named. The caller of an MCP tool is a language model, and a model that has read untrusted text (a datasheet, a web page, an issue comment) can be steered by it. So that text could choose which server receives a `print_start` proposal carrying a design hash and a G-code filename. Measured 2026-12-09 through the protocol (`StudioAddressTests`): on `main` at `7ca37a8`, a loopback listener named by the caller received both requests and its confirmation id came back as the proposal id. ADR-0009 keeps approval with a human at the studio. It does not help when the "studio" is not the operator's.
+
+ADR-0018 settled the same question for a number: the agent may ask for the measurement, the operator sets the bar. An address is the same kind of value. It says where an effect lands, and whoever picks it decides which approval queue, if any, the effect meets.
+
+**Options.**
+1. Keep the parameter and validate it (loopback only, or an allow-list). The caller still picks among addresses, and the allow-list is configuration anyway, so this is option 3 with extra surface.
+2. Keep the parameter and refuse any value other than the configured one. The parameter is then useless, and it invites the next caller to try.
+3. Remove the parameter. The operator pins the address in the server's environment as `ODC_STUDIO_URL`, read the way `ODC_BLENDER` is. Unset, it means today's loopback default.
+
+**Decision.** Option 3.
+- `ODC_STUDIO_URL` is read per call by `StudioConfig.StrFromEnvironment`, before anything is staged. Unset or empty means `http://localhost:8770`.
+- Set, it must be an absolute `http` or `https` address with no credentials, query or fragment. Anything else is a refusal naming the variable. It **never** falls back to the default: an operator who set it meant some other address, and the default would be a wrong destination no one chose.
+- The tool's signature is `(runId, stageDir, gcodeFilename)`, and a test asserts exactly that list, as ADR-0018's test does for `verify_artifact`. Adding an address or program path later means breaking a test whose comment names this ADR.
+- **What a caller that still sends `studioUrl` gets** (measured, ModelContextProtocol `[2.2.0]`): the SDK drops an argument the tool does not declare before binding. So the tool cannot see it, and cannot refuse it by name. The call proceeds to the configured studio, and the named address receives nothing. The result now carries `studio_url`, the address actually used, so the drop is visible to the caller instead of silent. If a later SDK refuses unknown arguments, the protocol test's first assertion fails and says so.
+- The command line keeps `--studio`. A person at a terminal is the operator (`Program.cs`, `handoff` and `compensate --propose-to-profile`). Neither is reachable from an MCP tool.
+
+**Consequences.** An operator whose studio is not on `localhost:8770` now sets one variable in the server's environment (for Oh-Ben-Claw, the `[[mcp.servers]]` entry) instead of relying on the agent to pass the address every time. The general rule this applies: *a value that names a program to run or an address to send to is pinned by the operator in configuration, never supplied by the caller.* `ODC_BLENDER` already met it; this brings the only address on the surface into line. No credential travels with the handoff today, so the exposure was the proposal's content and the confirmation id, not a secret. That would change the day one is added, which is why this is decided before then.

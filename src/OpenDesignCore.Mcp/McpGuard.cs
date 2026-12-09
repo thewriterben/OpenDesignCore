@@ -66,7 +66,15 @@ public static class McpGuard
 
         string strFull = Path.GetFullPath(Path.Combine(strRoot, strRelative));
         string strRootFull = Path.GetFullPath(strRoot);
-        if (!strFull.StartsWith(strRootFull, StringComparison.OrdinalIgnoreCase))
+
+        // Inside means the root itself or below a separator after it. A bare
+        // StartsWith let `../proj-evil/x` through from a root named `proj`
+        // (measured 2026-12-09, McpToolsTests).
+        string strPrefix = Path.EndsInDirectorySeparator(strRootFull)
+            ? strRootFull
+            : strRootFull + Path.DirectorySeparatorChar;
+        bool bIsRoot = string.Equals(strFull, Path.TrimEndingDirectorySeparator(strRootFull), StringComparison.OrdinalIgnoreCase);
+        if (!bIsRoot && !strFull.StartsWith(strPrefix, StringComparison.OrdinalIgnoreCase))
             throw new McpGuardException("Path escapes the working root.");
         return strFull;
     }

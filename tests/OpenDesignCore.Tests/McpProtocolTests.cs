@@ -31,7 +31,7 @@ public sealed class McpProtocolTests : IDisposable
     }
 
     /// <summary>Server on one end of two anonymous pipes, client on the other, same process.</summary>
-    private static async Task<(McpClient Client, Task ServerTask, CancellationTokenSource Cts)> OConnectAsync(bool bVerify)
+    internal static async Task<(McpClient Client, Task ServerTask, CancellationTokenSource Cts)> OConnectAsync(bool bVerify)
     {
         AnonymousPipeServerStream oToServer = new(PipeDirection.Out, HandleInheritability.None);
         AnonymousPipeClientStream oServerIn = new(PipeDirection.In, oToServer.ClientSafePipeHandle);
