@@ -237,6 +237,26 @@ public sealed class McpToolsTests : IDisposable
     }
 
     [Fact]
+    public void APathIntoASiblingWhoseNameBeginsWithTheRootsName_IsRefused()
+    {
+        // `<tmp>/proj` and `<tmp>/proj-evil`: the second's full path starts with
+        // the first's as a string, and is outside it as a folder.
+        string strRoot = Path.Combine(_strTempDir, "proj");
+        Directory.CreateDirectory(strRoot);
+        Directory.CreateDirectory(Path.Combine(_strTempDir, "proj-evil"));
+
+        Assert.Throws<McpGuardException>(
+            () => McpGuard.StrResolveInsideRoot(strRoot, Path.Combine("..", "proj-evil", "x.stl")));
+
+        // Still inside: the root itself, a child, and a root given with a trailing separator.
+        Assert.Equal(Path.GetFullPath(strRoot), McpGuard.StrResolveInsideRoot(strRoot, "."));
+        Assert.Equal(Path.Combine(Path.GetFullPath(strRoot), "sub", "x.stl"),
+            McpGuard.StrResolveInsideRoot(strRoot, Path.Combine("sub", "x.stl")));
+        Assert.Equal(Path.Combine(Path.GetFullPath(strRoot), "x.stl"),
+            McpGuard.StrResolveInsideRoot(strRoot + Path.DirectorySeparatorChar, "x.stl"));
+    }
+
+    [Fact]
     public void VolumeBudget_RefusesImplausiblyLargeRequests()
     {
         // 200 mm cube at 0.05 mm voxels is ~6.4e10 voxels.
