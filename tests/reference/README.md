@@ -72,6 +72,29 @@ Each slot lies wholly inside its upright, so it subtracts once with no intersect
 
 **Gap against the convergence rule above:** this case pins one resolution and does not yet check that halving the voxel size moves the answer toward the reference at the expected rate. That is a real omission measured against the rules on this page, not a design choice. It is not written yet because an unrun convergence assertion fails identically for a genuine bug and for an error already down at float noise, and telling those apart needs the measured figures this directory has only just started producing.
 
+### `WebcamStandVolumeTest` — voxel volume against exact geometry, at two resolutions
+
+**Source:** none needed; derived in the test from the model's own parameters. `webcam-stand/0.1` is a base plate, a mast, and two cheeks left either side of the notch in the mast's top. The model cuts it from its bounding box; the test adds the solids up, so the two share no arithmetic:
+
+```
+V = baseW·baseY·bt  +  mastW·rt·(rh − bt)  +  2·(cw·rt·ch)
+
+baseY = base_front + rail_thickness + base_back
+mastW = clip_width + 2·grip_clearance + 2·cheek_width
+```
+
+**Inputs:** stated test values, not a webcam. The model keeps no default set, because its clip figures are measurements of one real webcam, and a volume check needs numbers, not a webcam. Clip 30.00 wide, grip 2.00 to 20.00, front lip 10.00; clearance 0.50 each side; rail 8.00 thick with its top at 30.00; cheeks 4.00 wide and 6.00 high; base 4.00 thick, 50.00 wide, reaching 12.00 front and 20.00 back. Voxel 0.25 mm, and 0.50 mm for the second resolution.
+
+**Expected:** 16496.000 mm³ (8000 + 8112 + 2 × 192), over a derived surface area of 7452.0 mm² (4000 + 720 + 2444 + 192 + 96). A test asserts the closed forms give exactly these two figures, so the worked sums here cannot part from the code unnoticed.
+
+**Tolerance and why:** `|V_voxel − V_exact| ≤ A · voxel_size`, the same one-voxel-band argument as `EnclosureVolumeTest`. The area is derived face by face. One cancellation is worth knowing: the mast hides a mast-sized patch of the base's top, and the notch floor plus the two cheek tops are a mast-sized patch facing up again, so neither appears in the sum.
+
+**Measured:** 0.197 % at 0.25 mm (32.557 mm³ against a bound of 1863.000 mm³, 1.75 % of the ceiling) and 0.460 % at 0.50 mm (75.910 mm³ against 3726.000 mm³), Windows x64, 2026-12-13. Both fields under-report.
+
+**Convergence:** both resolutions are asserted to sit inside their bound. The ratio of the two errors, 2.33 for a halved voxel, is reported and not asserted. It is one figure from one run, and `CameraMountVolumeTest` records what happened when a direction rule was asserted on the strength of one.
+
+**If it starts failing:** the geometry composition or the volume measurement changed. Boxes have an exact volume and it does not drift. If only the 0.50 mm case is refused before it measures anything, the model's resolution floor moved below 0.50 mm for these inputs, and the case wants a finer pair, not a looser bound.
+
 ### `RetroactiveFixtureCheckTest` — the assembly check rejects the two mounts that failed on the bench
 
 **Source:** the bench, not arithmetic. camera-mount/0.1 would not accept the board: its slots met the JST connectors (2026-09-25). camera-mount/0.2 held the board but the USB-C port could not be plugged in (2026-09-26). The part is OpenPartsCore's `features` for `boards/lilygo-t-camera-plus-s3` at V1.0-V1.1, read from LILYGO's STEP (model sha256 `9f8e6d6c...82ab9`). The answer, "rejected, for these features", was given by the physical parts before this check existed.
