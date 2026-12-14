@@ -69,7 +69,7 @@ public sealed class OdcVerifyTools
     [McpServerTool(Name = "verify_artifact")]
     [Description("Ask a second, unrelated mesh kernel (Blender, headless) to measure a run's STL and lay its extents, volume and manifoldness beside the provenance sidecar's claims. Tolerances are pinned by the operator on the server and are NOT parameters: you cannot choose how lenient the check is. Writes a content-addressed odc/verification/0.1 record and a ledger row. `passed` means the sidecar describes the artifact within the operator's tolerances and the mesh is watertight — never that the part is good.")]
     public static string VerifyArtifact(
-        [Description("Ledger run id of an STL-producing run (run_enclosure, run_cradle or run_webcam_stand).")] long runId)
+        [Description("Ledger run id of an STL-producing run (run_enclosure, run_cradle, run_webcam_stand or one of the four run_scan_bench_* tools).")] long runId)
     {
         VerifyConfig oCfg = VerifyConfig.OFromEnvironment(out string strReason)
             ?? throw new McpGuardException("verify_artifact is not configured on this server: " + strReason);
