@@ -95,6 +95,49 @@ mastW = clip_width + 2·grip_clearance + 2·cheek_width
 
 **If it starts failing:** the geometry composition or the volume measurement changed. Boxes have an exact volume and it does not drift. If only the 0.50 mm case is refused before it measures anything, the model's resolution floor moved below 0.50 mm for these inputs, and the case wants a finer pair, not a looser bound.
 
+### `ScanBenchVolumeTest` — four parts' voxel volumes against exact geometry, at two resolutions
+
+**Source:** none needed; derived in the test from each model's own parameters. The scan bench's four printed parts are boxes with round holes, so each has an exact volume. The models cut a bounding solid; the test adds solids up and takes each hole off as a cylinder, in doubles, and calls none of the models' derived figures (hole diameters, outer sizes), so the two share no arithmetic:
+
+```
+hole = screw + 2·clearance, for every hole below
+
+washer        V = π/4 · (outer² − hole²) · thickness
+foot          V = (W+t)²·sole + t·(W+t)·h + W·t·h − 2·t·(slot·travel + π·slot²/4)
+camera plate  V = (W + reach + margin)·L·T + ribW·L·ribH − π/4·(2·frameHole² + tripodHole²)·T
+Pi plate      V = (bw+2f)·(bl+2f)·ft + bw·bl·bd − (ft+bd)·(π/4·(2·frameHole² + 4·standoffHole²) + slotW·slotL)
+```
+
+**Inputs:** stated test values, not a camera, a board or a printer's fit. The models keep no default set, because the camera's and the board's figures are measurements and the clearance belongs to a fit record. Every hole clearance is 0.50, which is what puts all four resolution floors at 0.50 mm. Washer: 20.00 across, 2.00 thick, for a 5.00 screw. Foot: 20.00 profile, walls 4.00 thick and 24.00 high, sole 3.00, a 5.00 screw whose axis is 8.00 above the sole at its lowest and travels 6.00. Camera plate: 20.00 profile, 40.00 long, 4.00 thick, 5.00 frame screws 20.00 apart, a 6.00 tripod screw with a 12.00 head 10.00 past the profile's edge, 10.00 of arm beyond it, a rib along the extrusion 5.00 beyond the screw, 3.00 wide and 3.00 high. Pi plate: 20.00 profile, 5.00 frame screws 40.00 apart, body 70.00 by 60.00 by 5.00, flange 6.00 wide and 2.00 thick, board holes 50.00 by 44.00 offset (2.00, −3.00) for 3.00 screws, a cable slot 6.00 by 20.00 centred at (20.00, 0.00). Voxel 0.50 mm and 0.25 mm.
+
+**Expected:**
+
+| Part | Volume, mm³ | | Surface area, mm² | |
+| --- | --- | --- | --- | --- |
+| washer | 182π | 571.770 | 234π | 735.133 |
+| foot | 5664 − 72π | 5437.805 | 3696 + 12π | 3733.699 |
+| camera plate | 6760 − 121π | 6379.867 | 4098 + 15.5π | 4146.695 |
+| Pi plate | 31968 − 238π | 31220.301 | 13848 + 128π | 14250.124 |
+
+A test asserts the closed forms give exactly these figures, so the worked sums in the test's comments cannot part from the code unnoticed.
+
+**Tolerance and why:** `|V_voxel − V_exact| ≤ A · voxel_size`, the same one-voxel-band argument as `EnclosureVolumeTest`. Each area is derived face by face in the test's comments. A hole takes its outline off both faces it opens and adds its own wall; the camera plate's rib adds only its sides, because its top stands in for the patch of plate it covers.
+
+**Measured:** Windows x64, 2026-12-14. Every field under-reports.
+
+| Part | Error at 0.50 mm | of its bound | Error at 0.25 mm | of its bound | Error ratio |
+| --- | --- | --- | --- | --- | --- |
+| washer | 8.379 mm³ (1.465 %) | 2.28 % | 3.134 mm³ (0.548 %) | 1.71 % | 2.67 |
+| foot | 33.046 mm³ (0.608 %) | 1.77 % | 18.214 mm³ (0.335 %) | 1.95 % | 1.81 |
+| camera plate | 37.822 mm³ (0.593 %) | 1.82 % | 19.408 mm³ (0.304 %) | 1.87 % | 1.95 |
+| Pi plate | 206.123 mm³ (0.660 %) | 2.89 % | 104.645 mm³ (0.335 %) | 2.94 % | 1.97 |
+
+**Convergence:** both resolutions are asserted to sit inside their bound, for every part. The error ratios are reported and not asserted, for the reason `CameraMountVolumeTest` records.
+
+**What this does not check:** that a hole is where a camera or a board needs it. A volume is the same wherever a hole sits. Hole positions are measured in `ScanBenchTests` by running a pin of the screw's size through each one, and what the camera and the board really measure is an input the test values do not stand for.
+
+**If it starts failing:** the geometry composition or the volume measurement changed. If the 0.50 mm case is refused before it measures anything, a model's resolution floor moved below 0.50 mm for these inputs, and the case wants a finer pair, not a looser bound.
+
 ### `RetroactiveFixtureCheckTest` — the assembly check rejects the two mounts that failed on the bench
 
 **Source:** the bench, not arithmetic. camera-mount/0.1 would not accept the board: its slots met the JST connectors (2026-09-25). camera-mount/0.2 held the board but the USB-C port could not be plugged in (2026-09-26). The part is OpenPartsCore's `features` for `boards/lilygo-t-camera-plus-s3` at V1.0-V1.1, read from LILYGO's STEP (model sha256 `9f8e6d6c...82ab9`). The answer, "rejected, for these features", was given by the physical parts before this check existed.

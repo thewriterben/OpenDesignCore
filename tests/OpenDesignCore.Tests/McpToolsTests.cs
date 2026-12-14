@@ -119,6 +119,11 @@ public sealed class McpToolsTests : IDisposable
         Assert.Equal("run_enclosure", oRunTools["enclosure-shell/0.1"]);
         Assert.Equal("run_cradle", oRunTools["scan-cradle/0.1"]);
         Assert.Equal("run_webcam_stand", oRunTools[OpenDesignCore.Models.WebcamStandModel.StrModelId]);
+        Assert.Equal(
+            "run_scan_bench_camera_plate", oRunTools[OpenDesignCore.Models.ScanBenchCameraPlateModel.StrModelId]);
+        Assert.Equal("run_scan_bench_pi_plate", oRunTools[OpenDesignCore.Models.ScanBenchPiPlateModel.StrModelId]);
+        Assert.Equal("run_scan_bench_foot", oRunTools[OpenDesignCore.Models.ScanBenchFootModel.StrModelId]);
+        Assert.Equal("run_scan_bench_washer", oRunTools[OpenDesignCore.Models.ScanBenchWasherModel.StrModelId]);
         Assert.Null(oRunTools["calibration-block/0.2"]);
         Assert.Null(oRunTools[OpenDesignCore.Models.CameraMountModel.StrModelId]);
         Assert.Null(oRunTools["lens-fit-gauge/0.1"]);
@@ -307,6 +312,180 @@ public sealed class McpToolsTests : IDisposable
         Assert.Contains("measured", eSource.Message);
     }
 
+    // ── the scan bench's four parts ──────────────────────────────────────────
+
+    /// <summary>
+    /// Calls <c>run_scan_bench_camera_plate</c> with the stated test values of
+    /// <see cref="ScanBenchTests.OCameraPlateTestValues"/>, each overridable.
+    /// </summary>
+    private static string StrRunScanBenchCameraPlate(
+        double? voxelMm = null, double? reachMm = null, string ribAxis = "along_extrusion",
+        string measuredFrom = ScanBenchTests.StrTestSource)
+    {
+        OpenDesignCore.Models.ScanBenchCameraPlateParams o = ScanBenchTests.OCameraPlateTestValues();
+        return OdcTools.RunScanBenchCameraPlate(
+            profileWidthMm: o.ProfileWidthMm,
+            plateLengthMm: o.PlateLengthMm,
+            plateThicknessMm: o.PlateThicknessMm,
+            frameScrewDiameterMm: o.FrameScrewDiameterMm,
+            frameScrewSpacingMm: o.FrameScrewSpacingMm,
+            tripodScrewDiameterMm: o.TripodScrewDiameterMm,
+            tripodHeadDiameterMm: o.TripodHeadDiameterMm,
+            holeClearanceMm: o.HoleClearanceMm,
+            reachMm: reachMm ?? o.ReachMm,
+            armEndMarginMm: o.ArmEndMarginMm,
+            ribAxis: ribAxis,
+            ribFaceOffsetMm: o.RibFaceOffsetMm,
+            ribWidthMm: o.RibWidthMm,
+            ribHeightMm: o.RibHeightMm,
+            measuredFrom: measuredFrom,
+            voxelMm: voxelMm ?? OpenDesignCore.Models.ScanBenchCameraPlateModel.FResolutionFloorMm(o));
+    }
+
+    private static string StrRunScanBenchPiPlate(
+        double? voxelMm = null, double? cableSlotCentreXMm = null,
+        string measuredFrom = ScanBenchTests.StrTestSource)
+    {
+        OpenDesignCore.Models.ScanBenchPiPlateParams o = ScanBenchTests.OPiPlateTestValues();
+        return OdcTools.RunScanBenchPiPlate(
+            profileWidthMm: o.ProfileWidthMm,
+            frameScrewDiameterMm: o.FrameScrewDiameterMm,
+            frameScrewSpacingMm: o.FrameScrewSpacingMm,
+            bodyWidthMm: o.BodyWidthMm,
+            bodyLengthMm: o.BodyLengthMm,
+            bodyDepthMm: o.BodyDepthMm,
+            flangeWidthMm: o.FlangeWidthMm,
+            flangeThicknessMm: o.FlangeThicknessMm,
+            boardHolePitchXMm: o.BoardHolePitchXMm,
+            boardHolePitchYMm: o.BoardHolePitchYMm,
+            boardOffsetXMm: o.BoardOffsetXMm,
+            boardOffsetYMm: o.BoardOffsetYMm,
+            standoffScrewDiameterMm: o.StandoffScrewDiameterMm,
+            holeClearanceMm: o.HoleClearanceMm,
+            cableSlotCentreXMm: cableSlotCentreXMm ?? o.CableSlotCentreXMm,
+            cableSlotCentreYMm: o.CableSlotCentreYMm,
+            cableSlotWidthMm: o.CableSlotWidthMm,
+            cableSlotLengthMm: o.CableSlotLengthMm,
+            measuredFrom: measuredFrom,
+            voxelMm: voxelMm ?? OpenDesignCore.Models.ScanBenchPiPlateModel.FResolutionFloorMm(o));
+    }
+
+    private static string StrRunScanBenchFoot(double? voxelMm = null, double? slotTravelMm = null)
+    {
+        OpenDesignCore.Models.ScanBenchFootParams o = ScanBenchTests.OFootTestValues();
+        return OdcTools.RunScanBenchFoot(
+            profileWidthMm: o.ProfileWidthMm,
+            wallThicknessMm: o.WallThicknessMm,
+            wallHeightMm: o.WallHeightMm,
+            soleThicknessMm: o.SoleThicknessMm,
+            frameScrewDiameterMm: o.FrameScrewDiameterMm,
+            holeClearanceMm: o.HoleClearanceMm,
+            slotLowMm: o.SlotLowMm,
+            slotTravelMm: slotTravelMm ?? o.SlotTravelMm,
+            voxelMm: voxelMm ?? OpenDesignCore.Models.ScanBenchFootModel.FResolutionFloorMm(o));
+    }
+
+    private static string StrRunScanBenchWasher(double? voxelMm = null, double? outerDiameterMm = null)
+    {
+        OpenDesignCore.Models.ScanBenchWasherParams o = ScanBenchTests.OWasherTestValues();
+        return OdcTools.RunScanBenchWasher(
+            outerDiameterMm: outerDiameterMm ?? o.OuterDiameterMm,
+            thicknessMm: o.ThicknessMm,
+            screwDiameterMm: o.ScrewDiameterMm,
+            holeClearanceMm: o.HoleClearanceMm,
+            voxelMm: voxelMm ?? OpenDesignCore.Models.ScanBenchWasherModel.FResolutionFloorMm(o));
+    }
+
+    [Fact]
+    public void RunScanBench_EachToolRunsItsModelAndRecordsIt()
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+
+        (string strModelId, string strJson, string strRecorded)[] aRuns =
+        [
+            (OpenDesignCore.Models.ScanBenchCameraPlateModel.StrModelId, StrRunScanBenchCameraPlate(), "rib_axis"),
+            (OpenDesignCore.Models.ScanBenchPiPlateModel.StrModelId, StrRunScanBenchPiPlate(), "board_hole_pitch_x_mm"),
+            (OpenDesignCore.Models.ScanBenchFootModel.StrModelId, StrRunScanBenchFoot(), "slot_travel_mm"),
+            (OpenDesignCore.Models.ScanBenchWasherModel.StrModelId, StrRunScanBenchWasher(), "outer_diameter_mm"),
+        ];
+
+        // Read back through the server's own tools, as the assistant would.
+        using JsonDocument oRuns = JsonDocument.Parse(OdcTools.ListRuns());
+        foreach ((string strModelId, string strJson, string strRecorded) in aRuns)
+        {
+            using JsonDocument oRun = JsonDocument.Parse(strJson);
+            Assert.True(File.Exists(oRun.RootElement.GetProperty("artifact_path").GetString()));
+
+            long nRunId = oRun.RootElement.GetProperty("run_id").GetInt64();
+            JsonElement oRow = Assert.Single(
+                oRuns.RootElement.EnumerateArray(), o => o.GetProperty("id").GetInt64() == nRunId);
+            Assert.Equal(strModelId, oRow.GetProperty("model").GetString());
+
+            string strProvenance = OdcTools.GetProvenance(nRunId);
+            Assert.Contains(strRecorded, strProvenance);
+            Assert.Contains("hole_clearance_mm", strProvenance);
+        }
+
+        // The two plates carry what their figures were measured on.
+        using JsonDocument oCamera = JsonDocument.Parse(aRuns[0].strJson);
+        Assert.Contains(
+            ScanBenchTests.StrTestSource,
+            OdcTools.GetProvenance(oCamera.RootElement.GetProperty("run_id").GetInt64()));
+    }
+
+    [Theory]
+    [InlineData(nameof(OdcTools.RunScanBenchCameraPlate))]
+    [InlineData(nameof(OdcTools.RunScanBenchPiPlate))]
+    [InlineData(nameof(OdcTools.RunScanBenchFoot))]
+    [InlineData(nameof(OdcTools.RunScanBenchWasher))]
+    public void RunScanBench_NoToolTakesADefaultForAnyFigure(string strMethod)
+    {
+        // A defaulted hole pattern is a board nobody measured, and a defaulted
+        // clearance is a fit nobody recorded.
+        System.Reflection.ParameterInfo[] aParams = typeof(OdcTools).GetMethod(strMethod)!.GetParameters();
+        Assert.NotEmpty(aParams);
+        Assert.All(aParams, o => Assert.False(o.HasDefaultValue, $"{strMethod}: {o.Name} has a default"));
+        Assert.Contains(aParams, o => o.Name == "voxelMm");
+        Assert.Contains(aParams, o => o.Name == "holeClearanceMm");
+    }
+
+    [Fact]
+    public void RunScanBench_RefusalsCarryTheModelsReason()
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+
+        // Only McpGuardException's message reaches an MCP caller; anything else
+        // arrives as "An error occurred". The model's reasons are what a caller
+        // needs in order to correct the call.
+        Assert.Contains("resolution floor", Assert.Throws<McpGuardException>(
+            () => StrRunScanBenchCameraPlate(voxelMm: 0.75)).Message);
+        Assert.Contains("resolution floor", Assert.Throws<McpGuardException>(
+            () => StrRunScanBenchPiPlate(voxelMm: 0.75)).Message);
+        Assert.Contains("resolution floor", Assert.Throws<McpGuardException>(
+            () => StrRunScanBenchFoot(voxelMm: 0.75)).Message);
+        Assert.Contains("resolution floor", Assert.Throws<McpGuardException>(
+            () => StrRunScanBenchWasher(voxelMm: 0.75)).Message);
+
+        Assert.Contains("land on the extrusion", Assert.Throws<McpGuardException>(
+            () => StrRunScanBenchCameraPlate(reachMm: 5)).Message);
+        Assert.Contains("lies under the post", Assert.Throws<McpGuardException>(
+            () => StrRunScanBenchPiPlate(cableSlotCentreXMm: 5)).Message);
+        Assert.Contains("fourth foot", Assert.Throws<McpGuardException>(
+            () => StrRunScanBenchFoot(slotTravelMm: 0)).Message);
+        Assert.Contains("not smaller than", Assert.Throws<McpGuardException>(
+            () => StrRunScanBenchWasher(outerDiameterMm: 6)).Message);
+
+        Assert.Contains("measured", Assert.Throws<McpGuardException>(
+            () => StrRunScanBenchCameraPlate(measuredFrom: "")).Message);
+        Assert.Contains("measured", Assert.Throws<McpGuardException>(
+            () => StrRunScanBenchPiPlate(measuredFrom: " ")).Message);
+
+        // The rib's direction is a word, and a wrong word is refused with the
+        // two right ones, not run as whichever comes first.
+        Assert.Contains("across_extrusion", Assert.Throws<McpGuardException>(
+            () => StrRunScanBenchCameraPlate(ribAxis: "sideways")).Message);
+    }
+
     [Fact]
     public void PathsEscapingTheRoot_AreRefused()
     {
@@ -358,11 +537,13 @@ public sealed class McpToolsTests : IDisposable
             .GetServices<ModelContextProtocol.Server.McpServerTool>()
             .Select(o => o.ProtocolTool.Name)];
 
-        Assert.Equal(8, aNames.Count);
+        Assert.Equal(12, aNames.Count);
         foreach (string strExpected in new[]
         {
             "list_models", "list_parts", "list_runs", "get_provenance",
             "run_enclosure", "run_cradle", "run_webcam_stand", "handoff_to_studio",
+            "run_scan_bench_camera_plate", "run_scan_bench_pi_plate",
+            "run_scan_bench_foot", "run_scan_bench_washer",
         })
         {
             Assert.Contains(strExpected, aNames);

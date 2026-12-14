@@ -71,6 +71,72 @@ public sealed class OdcTools
             resolution_floor = "min(grip_clearance_mm, min(cheek_width_mm, rail_thickness_mm, base_thickness_mm) / 2)",
             run_tool = (string?)"run_webcam_stand",
         },
+        new
+        {
+            id = ScanBenchCameraPlateModel.StrModelId,
+            summary = "Scan bench camera plate: a flat plate held on one face of a 2020 extrusion by "
+                + "two screws into T-nuts, with an arm that reaches sideways past the extrusion and "
+                + "carries one tripod screw into the camera's socket, and a rib a flat of the camera's "
+                + "lens mount rests against. Run twice for the bench, with a different reach_mm. The "
+                + "rib_* figures and tripod_head_diameter_mm are measured on the parts in hand and "
+                + "none has a default; hole_clearance_mm is per side, from a fit record.",
+            parameters = new[]
+            {
+                "profile_width_mm", "plate_length_mm", "plate_thickness_mm", "frame_screw_diameter_mm",
+                "frame_screw_spacing_mm", "tripod_screw_diameter_mm", "tripod_head_diameter_mm",
+                "hole_clearance_mm", "reach_mm", "arm_end_margin_mm", "rib_axis", "rib_face_offset_mm",
+                "rib_width_mm", "rib_height_mm", "measured_from", "voxel_mm",
+            },
+            resolution_floor = "min(hole_clearance_mm, min(plate_thickness_mm, rib_width_mm, thinnest land round a hole) / 2, smallest hole diameter / 8)",
+            run_tool = (string?)"run_scan_bench_camera_plate",
+        },
+        new
+        {
+            id = ScanBenchPiPlateModel.StrModelId,
+            summary = "Scan bench plate for a Raspberry Pi: a body that sits in the shroud panel's window "
+                + "on the outer face of a 2020 post, held by two screws into T-nuts, with a flange that "
+                + "laps the panel from outside, four holes for the board's standoffs and one cable slot "
+                + "beside the post. The board_* figures are measured on the board in hand and none has "
+                + "a default; hole_clearance_mm is per side, from a fit record.",
+            parameters = new[]
+            {
+                "profile_width_mm", "frame_screw_diameter_mm", "frame_screw_spacing_mm", "body_width_mm",
+                "body_length_mm", "body_depth_mm", "flange_width_mm", "flange_thickness_mm",
+                "board_hole_pitch_x_mm", "board_hole_pitch_y_mm", "board_offset_x_mm", "board_offset_y_mm",
+                "standoff_screw_diameter_mm", "hole_clearance_mm", "cable_slot_centre_x_mm",
+                "cable_slot_centre_y_mm", "cable_slot_width_mm", "cable_slot_length_mm", "measured_from",
+                "voxel_mm",
+            },
+            resolution_floor = "min(hole_clearance_mm, min(flange_thickness_mm, flange_width_mm, body_depth_mm, thinnest land round an opening) / 2, narrowest opening / 8)",
+            run_tool = (string?)"run_scan_bench_pi_plate",
+        },
+        new
+        {
+            id = ScanBenchFootModel.StrModelId,
+            summary = "Scan bench foot: a shoe for the bottom of a 2020 upright, two walls on its two "
+                + "outer faces and a sole under its end, held by one screw through a vertical slot in "
+                + "each wall so the foot can be lowered to stop the frame rocking. Printed four times. "
+                + "No figure has a default.",
+            parameters = new[]
+            {
+                "profile_width_mm", "wall_thickness_mm", "wall_height_mm", "sole_thickness_mm",
+                "frame_screw_diameter_mm", "hole_clearance_mm", "slot_low_mm", "slot_travel_mm", "voxel_mm",
+            },
+            resolution_floor = "min(hole_clearance_mm, min(wall_thickness_mm, sole_thickness_mm, thinnest land round a slot) / 2, slot width / 8)",
+            run_tool = (string?)"run_scan_bench_foot",
+        },
+        new
+        {
+            id = ScanBenchWasherModel.StrModelId,
+            summary = "Scan bench washer: a flat disc with one screw hole, which spreads a screw's head "
+                + "over a foam board shroud panel. No figure has a default.",
+            parameters = new[]
+            {
+                "outer_diameter_mm", "thickness_mm", "screw_diameter_mm", "hole_clearance_mm", "voxel_mm",
+            },
+            resolution_floor = "min(hole_clearance_mm, min(thickness_mm, ring width) / 2, hole diameter / 8)",
+            run_tool = (string?)"run_scan_bench_washer",
+        },
         // The two below have no run tool on this surface. They were missing from
         // this list entirely — calibration-block since it shipped — which is the
         // worse failure of the two available: a model absent from the catalogue
@@ -341,6 +407,211 @@ public sealed class OdcTools
             oResult = WebcamStandRun.Execute(
                 oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath,
                 strCommit: "mcp");
+        }
+        catch (Exception e) when (e is ArgumentException or ResolutionFloorException
+            or GeometryValidationException)
+        {
+            throw new McpGuardException(e.Message);
+        }
+
+        return StrJson(new
+        {
+            run_id = oResult.RunId,
+            artifact_sha256 = oResult.ArtifactSha256,
+            provenance_sha256 = oResult.ProvenanceSha256,
+            artifact_path = oResult.ArtifactPath,
+        });
+    }
+
+    [McpServerTool(Name = "run_scan_bench_camera_plate")]
+    [Description("Run the scan bench camera plate model: a printed plate that holds a camera by its tripod socket on a 2020 extrusion, with a rib that stops the camera turning. Every figure is required and none has a default: the rib's figures and the tripod screw's head are measured on the parts in hand, and the clearance comes from a fit record for the printer. Do not estimate a measurement to make a call succeed. Deterministic: writes a content-addressed STL, a provenance sidecar and a ledger row.")]
+    public static string RunScanBenchCameraPlate(
+        [Description("Width of the extrusion's face the plate lies on, mm. 2020 profile is 20.")] double profileWidthMm,
+        [Description("Length of the plate along the extrusion, mm.")] double plateLengthMm,
+        [Description("Thickness of the plate, mm.")] double plateThicknessMm,
+        [Description("Nominal diameter of the two screws into the T-nuts, mm. M5 is 5.")] double frameScrewDiameterMm,
+        [Description("Distance between the two frame screws' axes, along the extrusion, mm.")] double frameScrewSpacingMm,
+        [Description("Nominal diameter of the screw into the camera's tripod socket, mm. A 1/4 inch screw is 6.35.")] double tripodScrewDiameterMm,
+        [Description("Diameter of the tripod screw's head, mm. Measured on the screw in hand.")] double tripodHeadDiameterMm,
+        [Description("Gap between each screw and its hole's wall, mm per side. From a fit record for this printer and material. Required; no default.")] double holeClearanceMm,
+        [Description("The extrusion's edge to the tripod screw's axis, mm, in the plate's own plane. At least half the tripod screw's head.")] double reachMm,
+        [Description("The tripod screw's axis to the arm's end, mm.")] double armEndMarginMm,
+        [Description("Which way the rib runs: 'along_extrusion' or 'across_extrusion'. It follows the flat of the camera's lens mount. Required; anything else is refused.")] string ribAxis,
+        [Description("The tripod screw's axis to the rib's bearing face, mm, signed. Measured on the camera: its socket's axis to the flat of its lens mount. Along the extrusion, positive is toward the arm's end; across it, positive is toward +Y.")] double ribFaceOffsetMm,
+        [Description("Width of the rib, behind its bearing face, mm.")] double ribWidthMm,
+        [Description("How far the rib rises above the plate's camera face, mm.")] double ribHeightMm,
+        [Description("Which camera and which screw the figures were measured on, and how, e.g. the make and model, the tool, the date. Recorded in provenance as given. Required; blank is refused.")] string measuredFrom,
+        [Description("Voxel size in mm. Required; no default. Refused when coarser than the model's resolution floor (see list_models).")] double voxelMm)
+    {
+        McpGuard.CheckVoxelSize((float)voxelMm);
+
+        return StrScanBenchRun(() =>
+        {
+            ScanBenchCameraPlateParams oParams = new()
+            {
+                ProfileWidthMm = (float)profileWidthMm,
+                PlateLengthMm = (float)plateLengthMm,
+                PlateThicknessMm = (float)plateThicknessMm,
+                FrameScrewDiameterMm = (float)frameScrewDiameterMm,
+                FrameScrewSpacingMm = (float)frameScrewSpacingMm,
+                TripodScrewDiameterMm = (float)tripodScrewDiameterMm,
+                TripodHeadDiameterMm = (float)tripodHeadDiameterMm,
+                HoleClearanceMm = (float)holeClearanceMm,
+                ReachMm = (float)reachMm,
+                ArmEndMarginMm = (float)armEndMarginMm,
+                RibAxis = ScanBenchRun.ERibAxis(ribAxis),
+                RibFaceOffsetMm = (float)ribFaceOffsetMm,
+                RibWidthMm = (float)ribWidthMm,
+                RibHeightMm = (float)ribHeightMm,
+            };
+            McpGuard.CheckVolume(
+                ScanBenchCameraPlateModel.FOuterXMm(oParams),
+                ScanBenchCameraPlateModel.FOuterYMm(oParams),
+                ScanBenchCameraPlateModel.FOuterZMm(oParams),
+                (float)voxelMm);
+            return ScanBenchRun.ExecuteCameraPlate(
+                oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+        });
+    }
+
+    [McpServerTool(Name = "run_scan_bench_pi_plate")]
+    [Description("Run the scan bench Pi plate model: a printed plate that carries a Raspberry Pi on the outer face of a 2020 post, with a flange that closes the shroud's window round it. Every figure is required and none has a default: the board's hole pattern is measured on the board in hand, and the clearance comes from a fit record for the printer. Do not estimate a measurement to make a call succeed. Deterministic: writes a content-addressed STL, a provenance sidecar and a ledger row.")]
+    public static string RunScanBenchPiPlate(
+        [Description("Width of the post's face the plate lies on, mm. 2020 profile is 20.")] double profileWidthMm,
+        [Description("Nominal diameter of the two screws into the T-nuts, mm. M5 is 5.")] double frameScrewDiameterMm,
+        [Description("Distance between the two frame screws' axes, along the post, mm.")] double frameScrewSpacingMm,
+        [Description("Width of the body, across the post, mm.")] double bodyWidthMm,
+        [Description("Length of the body, along the post, mm.")] double bodyLengthMm,
+        [Description("Depth of the body, from the flange to the post's face, mm. At least the shroud panel's thickness; not checked.")] double bodyDepthMm,
+        [Description("How far the flange stands out round the body, mm.")] double flangeWidthMm,
+        [Description("Thickness of the flange, mm.")] double flangeThicknessMm,
+        [Description("Distance between the board's mounting holes across the post, mm. Measured on the board.")] double boardHolePitchXMm,
+        [Description("Distance between the board's mounting holes along the post, mm. Measured on the board.")] double boardHolePitchYMm,
+        [Description("Centre of the hole pattern from the post's centre line, mm, signed.")] double boardOffsetXMm,
+        [Description("Centre of the hole pattern from the body's middle, along the post, mm, signed.")] double boardOffsetYMm,
+        [Description("Nominal diameter of the screws that hold the four standoffs, mm.")] double standoffScrewDiameterMm,
+        [Description("Gap between each screw and its hole's wall, mm per side. From a fit record for this printer and material. Required; no default.")] double holeClearanceMm,
+        [Description("Centre of the cable slot from the post's centre line, mm, signed. The slot must lie beside the post, not under it.")] double cableSlotCentreXMm,
+        [Description("Centre of the cable slot from the body's middle, along the post, mm, signed.")] double cableSlotCentreYMm,
+        [Description("Width of the cable slot, across the post, mm.")] double cableSlotWidthMm,
+        [Description("Length of the cable slot, along the post, mm.")] double cableSlotLengthMm,
+        [Description("Which board the hole pattern was measured on, and how, e.g. the make and model, the tool, the date. Recorded in provenance as given. Required; blank is refused.")] string measuredFrom,
+        [Description("Voxel size in mm. Required; no default. Refused when coarser than the model's resolution floor (see list_models).")] double voxelMm)
+    {
+        McpGuard.CheckVoxelSize((float)voxelMm);
+
+        return StrScanBenchRun(() =>
+        {
+            ScanBenchPiPlateParams oParams = new()
+            {
+                ProfileWidthMm = (float)profileWidthMm,
+                FrameScrewDiameterMm = (float)frameScrewDiameterMm,
+                FrameScrewSpacingMm = (float)frameScrewSpacingMm,
+                BodyWidthMm = (float)bodyWidthMm,
+                BodyLengthMm = (float)bodyLengthMm,
+                BodyDepthMm = (float)bodyDepthMm,
+                FlangeWidthMm = (float)flangeWidthMm,
+                FlangeThicknessMm = (float)flangeThicknessMm,
+                BoardHolePitchXMm = (float)boardHolePitchXMm,
+                BoardHolePitchYMm = (float)boardHolePitchYMm,
+                BoardOffsetXMm = (float)boardOffsetXMm,
+                BoardOffsetYMm = (float)boardOffsetYMm,
+                StandoffScrewDiameterMm = (float)standoffScrewDiameterMm,
+                HoleClearanceMm = (float)holeClearanceMm,
+                CableSlotCentreXMm = (float)cableSlotCentreXMm,
+                CableSlotCentreYMm = (float)cableSlotCentreYMm,
+                CableSlotWidthMm = (float)cableSlotWidthMm,
+                CableSlotLengthMm = (float)cableSlotLengthMm,
+            };
+            McpGuard.CheckVolume(
+                ScanBenchPiPlateModel.FOuterXMm(oParams),
+                ScanBenchPiPlateModel.FOuterYMm(oParams),
+                ScanBenchPiPlateModel.FOuterZMm(oParams),
+                (float)voxelMm);
+            return ScanBenchRun.ExecutePiPlate(
+                oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+        });
+    }
+
+    [McpServerTool(Name = "run_scan_bench_foot")]
+    [Description("Run the scan bench foot model: a printed shoe for the bottom of a 2020 upright, with a sole under its end and a slotted hole in each of two walls. Every figure is required and none has a default. Do not estimate a figure to make a call succeed. Deterministic: writes a content-addressed STL, a provenance sidecar and a ledger row.")]
+    public static string RunScanBenchFoot(
+        [Description("Width of the square extrusion the foot wraps, mm. 2020 profile is 20.")] double profileWidthMm,
+        [Description("Thickness of each of the two walls, mm.")] double wallThicknessMm,
+        [Description("How far the walls rise above the sole's top, mm.")] double wallHeightMm,
+        [Description("Thickness of the sole under the upright's end, mm.")] double soleThicknessMm,
+        [Description("Nominal diameter of the screws into the T-nuts, mm. M5 is 5.")] double frameScrewDiameterMm,
+        [Description("Gap between each screw and its hole's wall, mm per side. From a fit record for this printer and material. Required; no default.")] double holeClearanceMm,
+        [Description("Height of the lower end of each slot above the sole's top, mm: the screw's axis at the bottom of its slot.")] double slotLowMm,
+        [Description("How far the screw's axis can move up its slot, mm. Must be > 0.")] double slotTravelMm,
+        [Description("Voxel size in mm. Required; no default. Refused when coarser than the model's resolution floor (see list_models).")] double voxelMm)
+    {
+        McpGuard.CheckVoxelSize((float)voxelMm);
+
+        return StrScanBenchRun(() =>
+        {
+            ScanBenchFootParams oParams = new()
+            {
+                ProfileWidthMm = (float)profileWidthMm,
+                WallThicknessMm = (float)wallThicknessMm,
+                WallHeightMm = (float)wallHeightMm,
+                SoleThicknessMm = (float)soleThicknessMm,
+                FrameScrewDiameterMm = (float)frameScrewDiameterMm,
+                HoleClearanceMm = (float)holeClearanceMm,
+                SlotLowMm = (float)slotLowMm,
+                SlotTravelMm = (float)slotTravelMm,
+            };
+            McpGuard.CheckVolume(
+                ScanBenchFootModel.FOuterXMm(oParams),
+                ScanBenchFootModel.FOuterYMm(oParams),
+                ScanBenchFootModel.FOuterZMm(oParams),
+                (float)voxelMm);
+            return ScanBenchRun.ExecuteFoot(
+                oParams, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+        });
+    }
+
+    [McpServerTool(Name = "run_scan_bench_washer")]
+    [Description("Run the scan bench washer model: a flat printed disc with one screw hole, which spreads a screw's head over a foam board panel. Every figure is required and none has a default. Deterministic: writes a content-addressed STL, a provenance sidecar and a ledger row.")]
+    public static string RunScanBenchWasher(
+        [Description("Outside diameter, mm.")] double outerDiameterMm,
+        [Description("Thickness, mm.")] double thicknessMm,
+        [Description("Nominal diameter of the screw through it, mm. M5 is 5.")] double screwDiameterMm,
+        [Description("Gap between each screw and its hole's wall, mm per side. From a fit record for this printer and material. Required; no default.")] double holeClearanceMm,
+        [Description("Voxel size in mm. Required; no default. Refused when coarser than the model's resolution floor (see list_models).")] double voxelMm)
+    {
+        McpGuard.CheckVoxelSize((float)voxelMm);
+
+        return StrScanBenchRun(() =>
+        {
+            ScanBenchWasherParams oParams = new()
+            {
+                OuterDiameterMm = (float)outerDiameterMm,
+                ThicknessMm = (float)thicknessMm,
+                ScrewDiameterMm = (float)screwDiameterMm,
+                HoleClearanceMm = (float)holeClearanceMm,
+            };
+            McpGuard.CheckVolume(
+                ScanBenchWasherModel.FOuterXMm(oParams),
+                ScanBenchWasherModel.FOuterYMm(oParams),
+                ScanBenchWasherModel.FOuterZMm(oParams),
+                (float)voxelMm);
+            return ScanBenchRun.ExecuteWasher(
+                oParams, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+        });
+    }
+
+    /// <summary>
+    /// What the four scan bench tools share. A model's own refusal says which
+    /// figure is wrong and why, and only McpGuardException's message reaches
+    /// the caller, so the refusal is carried across in one.
+    /// </summary>
+    private static string StrScanBenchRun(Func<ScanBenchRunResult> fnRun)
+    {
+        ScanBenchRunResult oResult;
+        try
+        {
+            oResult = fnRun();
         }
         catch (Exception e) when (e is ArgumentException or ResolutionFloorException
             or GeometryValidationException)

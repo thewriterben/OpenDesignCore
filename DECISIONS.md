@@ -177,7 +177,7 @@ The failure mode this is avoiding is well documented in the LLM Wiki thread itse
 
 **Decision.** Option 3.
 
-- **Execute:** `list_models`, `list_parts`, `list_runs`, `get_provenance`, `run_enclosure`, `run_cradle`, and since 2026-12-13 `run_webcam_stand`. Model runs are deterministic and idempotent by content hash — rerunning one costs CPU and produces the identical artifact.
+- **Execute:** `list_models`, `list_parts`, `list_runs`, `get_provenance`, `run_enclosure`, `run_cradle`, since 2026-12-13 `run_webcam_stand`, and since 2026-12-14 `run_scan_bench_camera_plate`, `run_scan_bench_pi_plate`, `run_scan_bench_foot` and `run_scan_bench_washer`. Model runs are deterministic and idempotent by content hash — rerunning one costs CPU and produces the identical artifact.
 - **Propose only:** `handoff_to_studio` stages an artifact and may propose a print to AdvancedStudio, which registers it in the studio's own approval queue. **This server exposes no approval tool and must not acquire one** — a test asserts no tool name contains "approve" or "confirm". The human approves in the fabricator's interface, where the machine is.
 - **Resource guards** (`McpGuard`), because a caller that can name a voxel size can exhaust the machine: voxel size clamped to [0.05 mm, 5 mm] by *refusal*, a 2×10⁹ voxel budget on implied volume, and path arguments confined to the working root. Refusals, never silent clamping — the same rule as the geometry layer.
 
