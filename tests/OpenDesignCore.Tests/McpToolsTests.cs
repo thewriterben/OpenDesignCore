@@ -118,6 +118,7 @@ public sealed class McpToolsTests : IDisposable
 
         Assert.Equal("run_enclosure", oRunTools["enclosure-shell/0.1"]);
         Assert.Equal("run_cradle", oRunTools["scan-cradle/0.1"]);
+        Assert.Equal("run_webcam_stand", oRunTools[OpenDesignCore.Models.WebcamStandModel.StrModelId]);
         Assert.Null(oRunTools["calibration-block/0.2"]);
         Assert.Null(oRunTools[OpenDesignCore.Models.CameraMountModel.StrModelId]);
         Assert.Null(oRunTools["lens-fit-gauge/0.1"]);
@@ -227,6 +228,85 @@ public sealed class McpToolsTests : IDisposable
         Assert.Contains("scale-free", oEx.Message);
     }
 
+    /// <summary>
+    /// Calls <c>run_webcam_stand</c> with the stated test values of
+    /// <see cref="WebcamStandTests.OTestValues"/>, each overridable.
+    /// </summary>
+    private static string StrRunWebcamStand(
+        double? voxelMm = null, double? railThicknessMm = null, string measuredFrom = "test values, not a webcam")
+    {
+        OpenDesignCore.Models.WebcamStandParams o = WebcamStandTests.OTestValues();
+        return OdcTools.RunWebcamStand(
+            clipWidthMm: o.ClipWidthMm,
+            clipMinGripMm: o.ClipMinGripMm,
+            clipMaxGripMm: o.ClipMaxGripMm,
+            clipFrontLipDepthMm: o.ClipFrontLipDepthMm,
+            measuredFrom: measuredFrom,
+            gripClearanceMm: o.GripClearanceMm,
+            railThicknessMm: railThicknessMm ?? o.RailThicknessMm,
+            railHeightMm: o.RailHeightMm,
+            cheekWidthMm: o.CheekWidthMm,
+            cheekHeightMm: o.CheekHeightMm,
+            baseThicknessMm: o.BaseThicknessMm,
+            baseWidthMm: o.BaseWidthMm,
+            baseFrontMm: o.BaseFrontMm,
+            baseBackMm: o.BaseBackMm,
+            voxelMm: voxelMm ?? OpenDesignCore.Models.WebcamStandModel.FResolutionFloorMm(o));
+    }
+
+    [Fact]
+    public void RunWebcamStand_RunsTheModelAndRecordsIt()
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+
+        using JsonDocument oRun = JsonDocument.Parse(StrRunWebcamStand());
+        Assert.True(File.Exists(oRun.RootElement.GetProperty("artifact_path").GetString()));
+
+        // Read back through the server's own tools, as the assistant would.
+        long nRunId = oRun.RootElement.GetProperty("run_id").GetInt64();
+        using JsonDocument oRuns = JsonDocument.Parse(OdcTools.ListRuns());
+        JsonElement oRow = Assert.Single(
+            oRuns.RootElement.EnumerateArray(), o => o.GetProperty("id").GetInt64() == nRunId);
+        Assert.Equal(OpenDesignCore.Models.WebcamStandModel.StrModelId, oRow.GetProperty("model").GetString());
+
+        string strProvenance = OdcTools.GetProvenance(nRunId);
+        Assert.Contains("grip_clearance_mm", strProvenance);
+        Assert.Contains("test values, not a webcam", strProvenance);
+    }
+
+    [Fact]
+    public void RunWebcamStand_TakesNoDefaultForAnyFigure()
+    {
+        // run_enclosure and run_cradle default their clearance and wall. This
+        // tool must not: a defaulted clip width is a webcam nobody measured, and
+        // a defaulted clearance is a fit nobody recorded.
+        Assert.All(
+            typeof(OdcTools).GetMethod(nameof(OdcTools.RunWebcamStand))!.GetParameters(),
+            o => Assert.False(o.HasDefaultValue, $"{o.Name} has a default"));
+    }
+
+    [Fact]
+    public void RunWebcamStand_RefusalsCarryTheModelsReason()
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+        OpenDesignCore.Models.WebcamStandParams o = WebcamStandTests.OTestValues();
+
+        // Only McpGuardException's message reaches an MCP caller; anything else
+        // arrives as "An error occurred". The model's reasons are what a caller
+        // needs in order to correct the call.
+        McpGuardException eFloor = Assert.Throws<McpGuardException>(() => StrRunWebcamStand(
+            voxelMm: OpenDesignCore.Models.WebcamStandModel.FResolutionFloorMm(o) * 1.5));
+        Assert.Contains("resolution floor", eFloor.Message);
+
+        McpGuardException eRail = Assert.Throws<McpGuardException>(
+            () => StrRunWebcamStand(railThicknessMm: o.ClipMaxGripMm + 1));
+        Assert.Contains("grip range", eRail.Message);
+
+        McpGuardException eSource = Assert.Throws<McpGuardException>(
+            () => StrRunWebcamStand(measuredFrom: ""));
+        Assert.Contains("measured", eSource.Message);
+    }
+
     [Fact]
     public void PathsEscapingTheRoot_AreRefused()
     {
@@ -278,11 +358,11 @@ public sealed class McpToolsTests : IDisposable
             .GetServices<ModelContextProtocol.Server.McpServerTool>()
             .Select(o => o.ProtocolTool.Name)];
 
-        Assert.Equal(7, aNames.Count);
+        Assert.Equal(8, aNames.Count);
         foreach (string strExpected in new[]
         {
             "list_models", "list_parts", "list_runs", "get_provenance",
-            "run_enclosure", "run_cradle", "handoff_to_studio",
+            "run_enclosure", "run_cradle", "run_webcam_stand", "handoff_to_studio",
         })
         {
             Assert.Contains(strExpected, aNames);

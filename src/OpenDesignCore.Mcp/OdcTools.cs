@@ -54,6 +54,23 @@ public sealed class OdcTools
             resolution_floor = "min(wall_mm / 2, clearance_mm)",
             run_tool = (string?)"run_cradle",
         },
+        new
+        {
+            id = WebcamStandModel.StrModelId,
+            summary = "Stand a webcam's own monitor clip closes on: a base, a mast, and a notch in the "
+                + "mast's top whose floor is the rail the clip grips and whose sides are two cheeks. "
+                + "The four clip_* figures are measured on the real webcam and none has a default; "
+                + "grip_clearance_mm is the gap each side between clip and cheek, from a fit record.",
+            parameters = new[]
+            {
+                "clip_width_mm", "clip_min_grip_mm", "clip_max_grip_mm", "clip_front_lip_depth_mm",
+                "measured_from", "grip_clearance_mm", "rail_thickness_mm", "rail_height_mm",
+                "cheek_width_mm", "cheek_height_mm", "base_thickness_mm", "base_width_mm",
+                "base_front_mm", "base_back_mm", "voxel_mm",
+            },
+            resolution_floor = "min(grip_clearance_mm, min(cheek_width_mm, rail_thickness_mm, base_thickness_mm) / 2)",
+            run_tool = (string?)"run_webcam_stand",
+        },
         // The two below have no run tool on this surface. They were missing from
         // this list entirely — calibration-block since it shipped — which is the
         // worse failure of the two available: a model absent from the catalogue
@@ -266,6 +283,74 @@ public sealed class OdcTools
         {
             run_id = oResult.RunId,
             scan_sha256 = oResult.ScanSha256,
+            artifact_sha256 = oResult.ArtifactSha256,
+            provenance_sha256 = oResult.ProvenanceSha256,
+            artifact_path = oResult.ArtifactPath,
+        });
+    }
+
+    [McpServerTool(Name = "run_webcam_stand")]
+    [Description("Run the webcam stand model: a printed stand that a webcam's own monitor clip closes on. Every figure is required and none has a default, because webcams differ: the four clip figures are measured on the real webcam, and the clearance comes from a fit record for the printer. Do not estimate a measurement to make a call succeed. Deterministic: writes a content-addressed STL, a provenance sidecar and a ledger row.")]
+    public static string RunWebcamStand(
+        [Description("Width of the webcam's clip where it sits on a screen's top edge, mm. Measured on the webcam.")] double clipWidthMm,
+        [Description("Thinnest edge the clip closes on and still holds, mm. Measured on the webcam.")] double clipMinGripMm,
+        [Description("Thickest edge the clip opens to, mm. Measured on the webcam.")] double clipMaxGripMm,
+        [Description("How far the clip's front lip reaches down the front of the edge it sits on, mm. Measured on the webcam.")] double clipFrontLipDepthMm,
+        [Description("Which webcam the four clip figures were measured on, and how, e.g. the make and model, the tool, the date. Recorded in provenance as given. Required; blank is refused.")] string measuredFrom,
+        [Description("Gap between the clip and each cheek, mm per side. From a fit record for this printer and material. Required; no default.")] double gripClearanceMm,
+        [Description("Thickness of the rail the clip closes on, mm. Must lie between clipMinGripMm and clipMaxGripMm.")] double railThicknessMm,
+        [Description("Height of the rail's top above the surface the stand rests on, mm.")] double railHeightMm,
+        [Description("Width of each cheek beside the clip, mm.")] double cheekWidthMm,
+        [Description("How far each cheek rises above the rail's top, mm.")] double cheekHeightMm,
+        [Description("Base plate thickness, mm.")] double baseThicknessMm,
+        [Description("Base plate width, mm. At least clipWidthMm + 2 gripClearanceMm + 2 cheekWidthMm.")] double baseWidthMm,
+        [Description("Rail front face to the base's front edge, mm. The lens side.")] double baseFrontMm,
+        [Description("Rail back face to the base's back edge, mm.")] double baseBackMm,
+        [Description("Voxel size in mm. Required; no default. Refused when coarser than the model's resolution floor (see list_models).")] double voxelMm)
+    {
+        McpGuard.CheckVoxelSize((float)voxelMm);
+
+        WebcamStandParams oParams = new()
+        {
+            ClipWidthMm = (float)clipWidthMm,
+            ClipMinGripMm = (float)clipMinGripMm,
+            ClipMaxGripMm = (float)clipMaxGripMm,
+            ClipFrontLipDepthMm = (float)clipFrontLipDepthMm,
+            GripClearanceMm = (float)gripClearanceMm,
+            RailThicknessMm = (float)railThicknessMm,
+            RailHeightMm = (float)railHeightMm,
+            CheekWidthMm = (float)cheekWidthMm,
+            CheekHeightMm = (float)cheekHeightMm,
+            BaseThicknessMm = (float)baseThicknessMm,
+            BaseWidthMm = (float)baseWidthMm,
+            BaseFrontMm = (float)baseFrontMm,
+            BaseBackMm = (float)baseBackMm,
+        };
+        McpGuard.CheckVolume(
+            WebcamStandModel.FOuterXMm(oParams),
+            WebcamStandModel.FOuterYMm(oParams),
+            WebcamStandModel.FOuterZMm(oParams),
+            (float)voxelMm);
+
+        // The model's own refusals are the useful part of a failed call: which
+        // figure is wrong and why. Only McpGuardException's message reaches the
+        // caller, so they are carried across in one.
+        WebcamStandRunResult oResult;
+        try
+        {
+            oResult = WebcamStandRun.Execute(
+                oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath,
+                strCommit: "mcp");
+        }
+        catch (Exception e) when (e is ArgumentException or ResolutionFloorException
+            or GeometryValidationException)
+        {
+            throw new McpGuardException(e.Message);
+        }
+
+        return StrJson(new
+        {
+            run_id = oResult.RunId,
             artifact_sha256 = oResult.ArtifactSha256,
             provenance_sha256 = oResult.ProvenanceSha256,
             artifact_path = oResult.ArtifactPath,
