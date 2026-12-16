@@ -106,19 +106,21 @@ Every field is a `fit_measurement`: `value_mm`, `how_measured`, `measured_on`, `
 | Field | Reading | `value_mm` |
 |---|---|---|
 | `clearance.press`, `.snug`, `.sliding`, `.loose` | dot count `d` of the tightest column of **one named ladder** that gave the grade | `clearance_start + (d - 1) * clearance_step`, which is that column's `clearance_mm` in the sidecar |
-| `inner_offset` | caliper across the window, `m_in` | `m_in - reference_width` |
+| `inner_offset` | caliper across the window along the plate's length, `m_u`, and along its height, `m_v` | `(m_u + m_v) / 2 - reference_width` |
 | `outer_offset` | caliper across the tongue, `m_out` | `m_out - reference_width` |
 | `inner_offset`, no caliper | a part of diameter `D` enters hole `n` and not hole `n - 1` | `D - probe_pin_diameter - (2 c_n - clearance_step)`, give or take `clearance_step` |
 
-A worked example with **made-up readings**, on the example run above (`start` -0.1, `step` 0.1): the real 6.00 mm pin is `snug` in the two-dot hole and `sliding` in the three-dot hole, so `clearance.snug` is `-0.1 + 1 * 0.1 = 0.0` and `clearance.sliding` is `0.1`. The window reads 9.84 mm, so `inner_offset` is `9.84 - 10.0 = -0.16`. The tongue reads 10.06 mm, so `outer_offset` is `+0.06`.
+A worked example with **made-up readings**, on the example run above (`start` -0.1, `step` 0.1): the real 6.00 mm pin is `snug` in the two-dot hole and `sliding` in the three-dot hole, so `clearance.snug` is `-0.1 + 1 * 0.1 = 0.0` and `clearance.sliding` is `0.1`. The window reads 9.86 mm along the plate's length and 9.82 mm along its height, so `inner_offset` is `(9.86 + 9.82) / 2 - 10.0 = -0.16`. The tongue reads 10.06 mm, so `outer_offset` is `+0.06`.
 
 Three things the record has no room for, and what to do about each:
 
 - **One value per grade, three ladders.** The hole, notch and peg ladders can each give a different clearance for the same grade. Fill the entry from the ladder that matches the joint about to be designed, name that ladder and the part in `how_measured`, and keep the sheet.
-- **One `inner_offset`, two directions.** The window is read twice. Put the reading that departs further from `reference_width` in `value_mm` and both readings in `how_measured`. In `xz` and `yz` the two differ in kind: one lies along the layers and one across them, under a bridge.
+- **One `inner_offset`, two directions.** The window is read twice. The mean of the two readings gives `value_mm`, and both readings go in `how_measured`. In `xz` and `yz` the two differ in kind: one lies along the layers and one across them, under a bridge. The mean hides which is the tight one, so for a part that must enter an upright hole, look at the two readings and not only the field.
 - **Probe size.** A clearance read on a 6 mm pin is not known to hold for a 2 mm one. `how_measured` says which part it was.
 
 A `how_measured` that can be worked back, for example: `printer-fit-gauge/0.1 run 123, hole ladder, column of 2 dots, a 6.00 mm steel pin (caliper), snug by examples/printer-fit-gauge/README.md`.
+
+And for an offset: `printer-fit-gauge/0.1 run 123, window drawn 10.00 mm, caliper 9.86 mm along the plate's length and 9.82 mm along its height, mean taken`.
 
 ## What the gauge does not give
 

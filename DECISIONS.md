@@ -767,7 +767,7 @@ ADR-0018 settled the same question for a number: the agent may ask for the measu
    | Field of the fit entry | Reading | Arithmetic |
    |---|---|---|
    | `clearance.press`, `.snug`, `.sliding`, `.loose` | the tightest column of one named ladder in which the real part gives that grade | `value_mm = clearance_start + n * clearance_step` |
-   | `inner_offset` | caliper across the window, `m_in` | `value_mm = m_in - reference_width` |
+   | `inner_offset` | caliper across the window in both in-plane directions, `m_u` and `m_v` | `value_mm = (m_u + m_v) / 2 - reference_width` |
    | `outer_offset` | caliper across the tongue, `m_out` | `value_mm = m_out - reference_width` |
 
    The clearance is the drawn gap per side between the printed feature and the **measured** size of the real part. That is the figure a model input wants: `webcam-stand/0.1` draws its notch as clip width plus the clearance each side. `how_measured` names the ladder, the part and what was done; the grades' tests are in `examples/printer-fit-gauge/README.md`, because OpenBuildCore's record names the four grades and does not say what tells one from the next.
@@ -787,7 +787,7 @@ ADR-0018 settled the same question for a number: the agent may ask for the measu
 - Scale and skew. They are `axis_calibration`'s, and an offset read here is only an offset if that calibration has been verified.
 - Shrinkage as a property of the material.
 - A round outer feature in `xz` or `yz`, and an outer feature across the layers: the tongue is read along the plate's length only.
-- The two in-plane directions separately, as far as the record goes. In `xz` and `yz` the window's width lies along the layers and its height across them, under a bridge; the caliper reads both and the entry has one `inner_offset`. The reading procedure records both in `how_measured` and puts the larger departure in `value_mm`.
+- The two in-plane directions separately, as far as the record goes. In `xz` and `yz` the window's width lies along the layers and its height across them, under a bridge; the caliper reads both and the entry has one `inner_offset`. The mean of the two goes in `value_mm` and both readings go in `how_measured` (Benji's choice, 2026-12-15, over recording the reading further from the drawn width). It is the rule the shrinkage reader already uses for X and Y. A mean hides which direction is the tight one, so a part that must enter an upright hole wants the two readings, not the field.
 - Whether a clearance carries over to another material, nozzle, layer height, orientation, feature size or week. Each print answers for its own key and its own probe sizes.
 - A printed part mated with another printed part. The ladders are read against real parts; a printed pair's gap differs by the two offsets.
 - Anything about a print it was not given: the model draws the gauge and knows nothing of the slicer's settings, the first layer's squash (which narrows the bottom of an `xy` hole), or the seam.
