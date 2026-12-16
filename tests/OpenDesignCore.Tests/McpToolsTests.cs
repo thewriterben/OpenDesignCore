@@ -124,6 +124,7 @@ public sealed class McpToolsTests : IDisposable
         Assert.Equal("run_scan_bench_pi_plate", oRunTools[OpenDesignCore.Models.ScanBenchPiPlateModel.StrModelId]);
         Assert.Equal("run_scan_bench_foot", oRunTools[OpenDesignCore.Models.ScanBenchFootModel.StrModelId]);
         Assert.Equal("run_scan_bench_washer", oRunTools[OpenDesignCore.Models.ScanBenchWasherModel.StrModelId]);
+        Assert.Equal("run_printer_fit_gauge", oRunTools[OpenDesignCore.Models.PrinterFitGaugeModel.StrModelId]);
         Assert.Null(oRunTools["calibration-block/0.2"]);
         Assert.Null(oRunTools[OpenDesignCore.Models.CameraMountModel.StrModelId]);
         Assert.Null(oRunTools["lens-fit-gauge/0.1"]);
@@ -309,6 +310,97 @@ public sealed class McpToolsTests : IDisposable
 
         McpGuardException eSource = Assert.Throws<McpGuardException>(
             () => StrRunWebcamStand(measuredFrom: ""));
+        Assert.Contains("measured", eSource.Message);
+    }
+
+    // ── the printer fit gauge ────────────────────────────────────────────────
+
+    /// <summary>
+    /// Calls <c>run_printer_fit_gauge</c> with the stated test values of
+    /// <see cref="PrinterFitGaugeTests.OTestValues"/>, some overridable.
+    /// </summary>
+    private static string StrRunPrinterFitGauge(
+        string strOrientation = "xy", double? voxelMm = null, bool bDropFoot = false,
+        string measuredFrom = PrinterFitGaugeTests.StrTestSource)
+    {
+        OpenDesignCore.Models.PrinterFitGaugeParams o = PrinterFitGaugeTests.OTestValues(strOrientation);
+        return OdcTools.RunPrinterFitGauge(
+            orientation: o.Orientation,
+            probePinDiameterMm: o.ProbePinDiameterMm,
+            probePlateThicknessMm: o.ProbePlateThicknessMm,
+            probeHoleDiameterMm: o.ProbeHoleDiameterMm,
+            pegHeightMm: o.PegHeightMm,
+            measuredFrom: measuredFrom,
+            clearanceStartMm: o.ClearanceStartMm,
+            clearanceStepMm: o.ClearanceStepMm,
+            rungCount: o.RungCount,
+            plateThicknessMm: o.PlateThicknessMm,
+            wallMm: o.WallMm,
+            notchDepthMm: o.NotchDepthMm,
+            tallyDotMm: o.TallyDotMm,
+            referenceWidthMm: o.ReferenceWidthMm,
+            footDepthMm: bDropFoot ? null : o.FootDepthMm,
+            footHeightMm: bDropFoot ? null : o.FootHeightMm,
+            voxelMm: voxelMm ?? OpenDesignCore.Models.PrinterFitGaugeModel.FResolutionFloorMm(o));
+    }
+
+    [Fact]
+    public void RunPrinterFitGauge_RunsTheModelAndRecordsIt()
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+
+        using JsonDocument oRun = JsonDocument.Parse(StrRunPrinterFitGauge());
+        Assert.True(File.Exists(oRun.RootElement.GetProperty("artifact_path").GetString()));
+
+        // Read back through the server's own tools, as the assistant would.
+        long nRunId = oRun.RootElement.GetProperty("run_id").GetInt64();
+        using JsonDocument oRuns = JsonDocument.Parse(OdcTools.ListRuns());
+        JsonElement oRow = Assert.Single(
+            oRuns.RootElement.EnumerateArray(), o => o.GetProperty("id").GetInt64() == nRunId);
+        Assert.Equal(
+            OpenDesignCore.Models.PrinterFitGaugeModel.StrModelId, oRow.GetProperty("model").GetString());
+
+        // The column table is what turns a reading into a clearance, so it has
+        // to come back to the caller that will be told the reading.
+        string strProvenance = OdcTools.GetProvenance(nRunId);
+        Assert.Contains("clearance_mm", strProvenance);
+        Assert.Contains("tally_dots", strProvenance);
+        Assert.Contains(PrinterFitGaugeTests.StrTestSource, strProvenance);
+    }
+
+    [Fact]
+    public void RunPrinterFitGauge_TakesNoDefaultForAnyFigure()
+    {
+        // The pegs and the foot are optional, and are left out with an explicit
+        // null. A default would let a caller leave them out without saying so.
+        Assert.All(
+            typeof(OdcTools).GetMethod(nameof(OdcTools.RunPrinterFitGauge))!.GetParameters(),
+            o => Assert.False(o.HasDefaultValue, $"{o.Name} has a default"));
+    }
+
+    [Fact]
+    public void RunPrinterFitGauge_RefusalsCarryTheModelsReason()
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+        OpenDesignCore.Models.PrinterFitGaugeParams o = PrinterFitGaugeTests.OTestValues();
+
+        McpGuardException eFloor = Assert.Throws<McpGuardException>(() => StrRunPrinterFitGauge(
+            voxelMm: OpenDesignCore.Models.PrinterFitGaugeModel.FResolutionFloorMm(o) * 1.5));
+        Assert.Contains("resolution floor", eFloor.Message);
+
+        // An upright gauge with no foot has no outer dimensions to hand the
+        // volume guard. The refusal must still be the model's sentence, not a
+        // null-reference from working one out.
+        McpGuardException eFoot = Assert.Throws<McpGuardException>(
+            () => StrRunPrinterFitGauge(strOrientation: "xz", bDropFoot: true));
+        Assert.Contains("foot", eFoot.Message);
+
+        McpGuardException eOrientation = Assert.Throws<McpGuardException>(
+            () => StrRunPrinterFitGauge(strOrientation: "sideways"));
+        Assert.Contains("xy, xz, yz", eOrientation.Message);
+
+        McpGuardException eSource = Assert.Throws<McpGuardException>(
+            () => StrRunPrinterFitGauge(measuredFrom: ""));
         Assert.Contains("measured", eSource.Message);
     }
 
@@ -537,13 +629,13 @@ public sealed class McpToolsTests : IDisposable
             .GetServices<ModelContextProtocol.Server.McpServerTool>()
             .Select(o => o.ProtocolTool.Name)];
 
-        Assert.Equal(12, aNames.Count);
+        Assert.Equal(13, aNames.Count);
         foreach (string strExpected in new[]
         {
             "list_models", "list_parts", "list_runs", "get_provenance",
             "run_enclosure", "run_cradle", "run_webcam_stand", "handoff_to_studio",
             "run_scan_bench_camera_plate", "run_scan_bench_pi_plate",
-            "run_scan_bench_foot", "run_scan_bench_washer",
+            "run_scan_bench_foot", "run_scan_bench_washer", "run_printer_fit_gauge",
         })
         {
             Assert.Contains(strExpected, aNames);

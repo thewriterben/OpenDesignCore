@@ -138,6 +138,35 @@ A test asserts the closed forms give exactly these figures, so the worked sums i
 
 **If it starts failing:** the geometry composition or the volume measurement changed. If the 0.50 mm case is refused before it measures anything, a model's resolution floor moved below 0.50 mm for these inputs, and the case wants a finer pair, not a looser bound.
 
+### `PrinterFitGaugeVolumeTest` — voxel volume against exact geometry, flat and upright, at two resolutions
+
+**Source:** none needed; derived in the test from the model's own parameters. `printer-fit-gauge/0.1` is a plate with round holes, rectangular notches and round tally dots cut through it, round pegs standing on it when it lies flat, and a foot under it when it stands. The test works the layout out again in doubles (column width, plate length and height) and calls none of the model's derived figures, so the two share no arithmetic:
+
+```
+V = U·V·T  −  Σ π/4·hole_n²·T  −  Σ notch_n·depth·T  −  dots·π/4·dot²·T
+    +  Σ π/4·peg_n²·peg_height            (flat only)
+    +  U·foot_height·(foot_depth − T)      (upright only)
+
+c_n = start + n·step;  hole_n = pin + 2·c_n;  notch_n = plate edge + 2·c_n;  peg_n = probe hole − 2·c_n
+dots = 1 + 2 + … + rungs
+```
+
+The reference tongue adds `reference²·T` above the plate and the reference window takes the same away inside it, so neither appears.
+
+**Inputs:** stated test values, not real parts. The model keeps no default set, because its probe sizes are measurements of the parts a fit is for. Pin 6.00, plate edge 3.00, probe hole 8.00 with pegs 4.00 tall (flat only); clearance from −0.10 in steps of 0.10, four columns; plate 3.00 thick, walls 3.00, notches 6.00 deep, tally dots 2.00, reference width 10.00; foot 12.00 deep and 2.00 high (upright only). That gives a plate 68.00 long and 38.60 high flat, 29.40 high upright. Voxel 0.2 mm, the model's floor for these inputs, and 0.1 mm.
+
+**Expected:** flat, 7990.681 mm³ (7874.4 − 351.167 − 223.2 − 94.248 + 784.896) over a derived surface area of 6583.014 mm². Upright (`xz`), 6552.985 mm³ (5997.6 − 351.167 − 223.2 − 94.248 + 1224) over 6139.517 mm². A test asserts the closed forms give these figures and the plate sizes above, so the worked sums here cannot part from the code unnoticed.
+
+**Tolerance and why:** `|V_voxel − V_exact| ≤ A · voxel_size`, the same one-voxel-band argument as `EnclosureVolumeTest`. The area is derived face by face, with three cancellations: the window's two openings against the tongue's two faces, a peg's footprint against its top, and the strip of plate face the foot hides against the foot's own two long faces.
+
+**Measured:** flat, 0.400 % at 0.2 mm (31.953 mm³ against a bound of 1316.603 mm³, 2.4 % of the ceiling) and 0.223 % at 0.1 mm (17.844 mm³ against 658.301 mm³). Upright, 0.394 % at 0.2 mm (25.826 mm³ against 1227.903 mm³) and 0.237 % at 0.1 mm (15.530 mm³ against 613.952 mm³). Windows x64, 2026-12-15. All four fields under-report.
+
+**Convergence:** both resolutions are asserted to sit inside their bound. The ratios of the two errors, 1.79 flat and 1.66 upright for a halved voxel, are reported and not asserted, for the reason `CameraMountVolumeTest` records.
+
+**What this does not check:** anything small. The ceiling at 0.1 mm is about 660 mm³ and one tally dot is 9.4 mm³, so a gauge with a dot missing, or every hole a step too large, passes here. This case catches a missing ladder, a missing foot, a plate laid out to the wrong size. The sizes that make the gauge a gauge are measured elsewhere: `PrinterFitGaugeTests` reads every hole, notch and peg off the mesh at the floor (worst departure 0.0033 mm against a 0.1 mm step) and probes every tally dot. And nothing here says the gauge prints: no gauge has been printed.
+
+**If it starts failing:** the geometry composition or the volume measurement changed. If the 0.2 mm case is refused before it measures anything, the model's resolution floor moved below 0.2 mm for these inputs, and the case wants a finer pair, not a looser bound.
+
 ### `RetroactiveFixtureCheckTest` — the assembly check rejects the two mounts that failed on the bench
 
 **Source:** the bench, not arithmetic. camera-mount/0.1 would not accept the board: its slots met the JST connectors (2026-09-25). camera-mount/0.2 held the board but the USB-C port could not be plugged in (2026-09-26). The part is OpenPartsCore's `features` for `boards/lilygo-t-camera-plus-s3` at V1.0-V1.1, read from LILYGO's STEP (model sha256 `9f8e6d6c...82ab9`). The answer, "rejected, for these features", was given by the physical parts before this check existed.

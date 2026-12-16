@@ -137,6 +137,26 @@ public sealed class OdcTools
             resolution_floor = "min(hole_clearance_mm, min(thickness_mm, ring width) / 2, hole diameter / 8)",
             run_tool = (string?)"run_scan_bench_washer",
         },
+        new
+        {
+            id = PrinterFitGaugeModel.StrModelId,
+            summary = "Printer fit gauge: one plate, printed in a stated orientation, from which a "
+                + "user reads one entry of a machine record's fit block. Each column stands for one "
+                + "clearance per side and carries a hole for a real pin, a notch for a real plate "
+                + "edge and, flat only, a peg for a real hole; a column's tally dots give its "
+                + "number. A square window and a square tongue of one drawn width give the inner "
+                + "and outer offsets under a caliper. The probe sizes are measured on the parts in "
+                + "hand and none has a default. The run draws the gauge; it records no reading.",
+            parameters = new[]
+            {
+                "orientation", "probe_pin_diameter_mm", "probe_plate_thickness_mm",
+                "probe_hole_diameter_mm", "peg_height_mm", "measured_from", "clearance_start_mm",
+                "clearance_step_mm", "rung_count", "plate_thickness_mm", "wall_mm", "notch_depth_mm",
+                "tally_dot_mm", "reference_width_mm", "foot_depth_mm", "foot_height_mm", "voxel_mm",
+            },
+            resolution_floor = "min(2 * clearance_step_mm, smallest feature / 8)",
+            run_tool = (string?)"run_printer_fit_gauge",
+        },
         // The two below have no run tool on this surface. They were missing from
         // this list entirely — calibration-block since it shipped — which is the
         // worse failure of the two available: a model absent from the catalogue
@@ -612,6 +632,82 @@ public sealed class OdcTools
         try
         {
             oResult = fnRun();
+        }
+        catch (Exception e) when (e is ArgumentException or ResolutionFloorException
+            or GeometryValidationException)
+        {
+            throw new McpGuardException(e.Message);
+        }
+
+        return StrJson(new
+        {
+            run_id = oResult.RunId,
+            artifact_sha256 = oResult.ArtifactSha256,
+            provenance_sha256 = oResult.ProvenanceSha256,
+            artifact_path = oResult.ArtifactPath,
+        });
+    }
+
+    [McpServerTool(Name = "run_printer_fit_gauge")]
+    [Description("Run the printer fit gauge model: one plate, printed in a stated orientation, from which a user reads one entry of a machine record's fit block (an outer offset, an inner offset, and a clearance for a press, snug, sliding and loose fit). Column n stands for the clearance per side clearanceStartMm + n * clearanceStepMm and carries n + 1 tally dots, a hole for a real pin, a notch for a real plate edge and, in xy only, a peg for a real hole. Every figure is required and none has a default: the probe sizes are measured on the parts in hand. Do not estimate a measurement to make a call succeed. The run draws the gauge and records no reading; a fit entry exists only after the print is read. Deterministic: writes a content-addressed STL, a provenance sidecar that lists every column's clearance and drawn sizes, and a ledger row.")]
+    public static string RunPrinterFitGauge(
+        [Description("The plane the fitted cross-sections are printed in: xy (the plate lies flat), xz or yz (it stands on its bottom edge, along X or along Y). This is the orientation key of the fit entry.")] string orientation,
+        [Description("Diameter of the real cylinder tried in the holes, mm. Measured on the part.")] double probePinDiameterMm,
+        [Description("Thickness of the real plate edge tried in the notches, mm. Measured on the part.")] double probePlateThicknessMm,
+        [Description("Diameter of the real hole tried on the pegs, mm, measured on the part; null for a gauge with no pegs. Refused in xz and yz.")] double? probeHoleDiameterMm,
+        [Description("How far each peg stands above the plate, mm; null exactly when probeHoleDiameterMm is null.")] double? pegHeightMm,
+        [Description("Which real parts the probe sizes were measured on, and how, e.g. the part, the tool, the date. Recorded in provenance as given. Required; blank is refused.")] string measuredFrom,
+        [Description("Clearance per side of column 0, mm. May be negative: an interference.")] double clearanceStartMm,
+        [Description("Clearance per side added from one column to the next, mm.")] double clearanceStepMm,
+        [Description("Number of columns, 2 to 9.")] int rungCount,
+        [Description("Thickness of the gauge's plate, mm: the depth of every hole and notch.")] double plateThicknessMm,
+        [Description("Solid left between neighbouring features and between a feature and an edge, mm.")] double wallMm,
+        [Description("How far each notch runs in from the plate's top edge, mm.")] double notchDepthMm,
+        [Description("Diameter of one tally dot, mm.")] double tallyDotMm,
+        [Description("Drawn width of the square reference window and the square reference tongue, mm.")] double referenceWidthMm,
+        [Description("Depth of the foot an upright gauge stands on, mm, more than plateThicknessMm; null in xy, required in xz and yz.")] double? footDepthMm,
+        [Description("Height of that foot up the plate, mm; null exactly when footDepthMm is null.")] double? footHeightMm,
+        [Description("Voxel size in mm. Required; no default. Refused when coarser than the model's resolution floor (see list_models).")] double voxelMm)
+    {
+        McpGuard.CheckVoxelSize((float)voxelMm);
+
+        PrinterFitGaugeParams oParams = new()
+        {
+            Orientation = orientation,
+            ProbePinDiameterMm = (float)probePinDiameterMm,
+            ProbePlateThicknessMm = (float)probePlateThicknessMm,
+            ProbeHoleDiameterMm = (float?)probeHoleDiameterMm,
+            PegHeightMm = (float?)pegHeightMm,
+            ClearanceStartMm = (float)clearanceStartMm,
+            ClearanceStepMm = (float)clearanceStepMm,
+            RungCount = rungCount,
+            PlateThicknessMm = (float)plateThicknessMm,
+            WallMm = (float)wallMm,
+            NotchDepthMm = (float)notchDepthMm,
+            TallyDotMm = (float)tallyDotMm,
+            ReferenceWidthMm = (float)referenceWidthMm,
+            FootDepthMm = (float?)footDepthMm,
+            FootHeightMm = (float?)footHeightMm,
+        };
+
+        // The model's own refusals are the useful part of a failed call: which
+        // figure is wrong and why. Only McpGuardException's message reaches the
+        // caller, so they are carried across in one. The parameters are checked
+        // before the volume guard because this model's outer dimensions are not
+        // defined for a set it refuses (an upright gauge with no foot).
+        PrinterFitGaugeRunResult oResult;
+        try
+        {
+            PrinterFitGaugeModel.ValidateParams(oParams);
+            McpGuard.CheckVolume(
+                PrinterFitGaugeModel.FOuterXMm(oParams),
+                PrinterFitGaugeModel.FOuterYMm(oParams),
+                PrinterFitGaugeModel.FOuterZMm(oParams),
+                (float)voxelMm);
+
+            oResult = PrinterFitGaugeRun.Execute(
+                oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath,
+                strCommit: "mcp");
         }
         catch (Exception e) when (e is ArgumentException or ResolutionFloorException
             or GeometryValidationException)
