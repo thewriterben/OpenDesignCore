@@ -210,8 +210,16 @@ public sealed class WebcamStandTests(ITestOutputHelper oOutput) : IDisposable
     internal static double FMeasuredNotchWidthMm(WebcamStandParams p, float fVoxelSizeMm)
     {
         using OdcLibrary oLib = new(fVoxelSizeMm);
-        Voxels voxStand = WebcamStandModel.VoxBuild(oLib, p, fVoxelSizeMm);
+        return FNotchWidthOfMm(oLib, WebcamStandModel.VoxBuild(oLib, p, fVoxelSizeMm), p);
+    }
 
+    /// <summary>
+    /// The same measurement on a stand that is already a voxel field, so that
+    /// a run's exported STL can be measured as well as the model's own field.
+    /// <paramref name="p"/> places the probe; the width comes from the field.
+    /// </summary>
+    internal static double FNotchWidthOfMm(OdcLibrary oLib, Voxels voxStand, WebcamStandParams p)
+    {
         float fProbeX = WebcamStandModel.FNotchWidthMm(p) + p.CheekWidthMm;
         float fProbeY = p.RailThicknessMm / 2f;
         float fProbeZ = p.CheekHeightMm / 2f;

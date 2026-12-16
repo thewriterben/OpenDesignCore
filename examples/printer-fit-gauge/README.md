@@ -122,6 +122,27 @@ A `how_measured` that can be worked back, for example: `printer-fit-gauge/0.1 ru
 
 And for an offset: `printer-fit-gauge/0.1 run 123, window drawn 10.00 mm, caliper 9.86 mm along the plate's length and 9.82 mm along its height, mean taken`.
 
+## 6. A model that reads the entry
+
+One model reads a clearance back from the record: `webcam-stand/0.1` (ADR-0027). Instead of `gripClearanceMm`, give `run_webcam_stand` the entry's name and the day:
+
+```json
+{
+  "fitMachinesPath": "registry/machines.json",
+  "fitMachineId": "your-machine-id",
+  "fitMaterial": "pla",
+  "fitNozzleDiameterMm": 0.4,
+  "fitLayerHeightMm": 0.2,
+  "fitOrientation": "xz",
+  "fitGrade": "snug",
+  "fitAsOf": "2026-12-16"
+}
+```
+
+The path is relative to the server's working root. The orientation is the plane the notch is printed in: `xz` for a stand standing on its base, `xy` for one laid on its back. The run refuses when the record has no such entry, when the grade is null, when the entry is for another orientation, and when `fitAsOf` is after `valid_until`. It does not fall back to a typed number or to a nearby entry. The answer and the sidecar carry `how_measured`; read it, because the record does not say which ladder the number came from, and the stand's joint is a notch.
+
+Nothing has been run this way against a real record: no machine record holds a measured fit entry yet.
+
 ## What the gauge does not give
 
 Scale and skew (they are `axis_calibration`'s); shrinkage as a property of a material; a round outer feature in `xz` or `yz`; a fit between two printed parts, whose gap differs by both offsets; and any carry-over to another material, nozzle, layer height, orientation or feature size. ADR-0026 has the full list.
