@@ -177,7 +177,7 @@ The failure mode this is avoiding is well documented in the LLM Wiki thread itse
 
 **Decision.** Option 3.
 
-- **Execute:** `list_models`, `list_parts`, `list_runs`, `get_provenance`, `run_enclosure`, `run_cradle`, since 2026-12-13 `run_webcam_stand`, and since 2026-12-14 `run_scan_bench_camera_plate`, `run_scan_bench_pi_plate`, `run_scan_bench_foot` and `run_scan_bench_washer`. Model runs are deterministic and idempotent by content hash — rerunning one costs CPU and produces the identical artifact.
+- **Execute:** `list_models`, `list_parts`, `list_runs`, `get_provenance`, `run_enclosure`, `run_cradle`, since 2026-12-13 `run_webcam_stand`, and since 2026-12-14 `run_scan_bench_camera_plate`, `run_scan_bench_pi_plate`, `run_scan_bench_foot` and `run_scan_bench_washer`, and since 2026-12-15 `run_printer_fit_gauge`. Model runs are deterministic and idempotent by content hash — rerunning one costs CPU and produces the identical artifact.
 - **Propose only:** `handoff_to_studio` stages an artifact and may propose a print to AdvancedStudio, which registers it in the studio's own approval queue. **This server exposes no approval tool and must not acquire one** — a test asserts no tool name contains "approve" or "confirm". The human approves in the fabricator's interface, where the machine is.
 - **Resource guards** (`McpGuard`), because a caller that can name a voxel size can exhaust the machine: voxel size clamped to [0.05 mm, 5 mm] by *refusal*, a 2×10⁹ voxel budget on implied volume, and path arguments confined to the working root. Refusals, never silent clamping — the same rule as the geometry layer.
 
@@ -734,3 +734,62 @@ ADR-0018 settled the same question for a number: the agent may ask for the measu
 - The command line keeps `--studio`. A person at a terminal is the operator (`Program.cs`, `handoff` and `compensate --propose-to-profile`). Neither is reachable from an MCP tool.
 
 **Consequences.** An operator whose studio is not on `localhost:8770` now sets one variable in the server's environment (for Oh-Ben-Claw, the `[[mcp.servers]]` entry) instead of relying on the agent to pass the address every time. The general rule this applies: *a value that names a program to run or an address to send to is pinned by the operator in configuration, never supplied by the caller.* `ODC_BLENDER` already met it; this brings the only address on the surface into line. No credential travels with the handoff today, so the exposure was the proposal's content and the confirmation id, not a secret. That would change the day one is added, which is why this is decided before then.
+
+## ADR-0026 - The printer fit gauge: three ladders on one clearance schedule, read against real parts
+
+**Date:** 2026-12-15
+**Status:** accepted. Adds `printer-fit-gauge/0.1`; `lens-fit-gauge/0.1` stays as it is, a ladder of bores for one lens.
+
+**Context.** OpenBuildCore's machine record version 1 (its ADR-0011, commit `8bbbb8ac`, `schema/machine.v1.schema.json`) has a `fit` block. One entry is keyed by material, nozzle diameter, layer height and `orientation` (`xy`, `xz` or `yz`: the plane the fitted cross-section was printed in) and holds six measurements: `outer_offset`, `inner_offset` (printed size minus modelled size across the feature), and a `clearance` for each of `press`, `snug`, `sliding` and `loose` (the gap per side drawn in the model that gave that grade; negative is an interference). No file holds a measured entry, and nothing in this repository printed a part that those six numbers can be read from. The models that need them take a clearance per side as an input and say they do not know where it came from (`webcam-stand/0.1`, the four scan-bench parts).
+
+**Decision.**
+
+1. **One plate, columns, one schedule.** Column `n` (0 at the tight end) stands for one clearance per side, `c_n = clearance_start + n * clearance_step`. A negative start gives interference columns, which is what a press fit needs. Every ladder on the plate uses the same `c_n`, so a reading is a column number and a ladder name, and the column number alone gives the clearance.
+
+2. **Three ladders, each against a real part the user holds.**
+
+   | Ladder | Feature in column `n` | Drawn size | The user tries |
+   |---|---|---|---|
+   | hole | round through-hole | `probe_pin_diameter + 2 c_n` | a real cylinder: a screw, a pin, a rod |
+   | notch | notch open to the plate's top edge | `probe_plate_thickness + 2 c_n` wide | a real plate edge: a board, a plug's flat |
+   | peg (optional) | round peg standing on the plate | `probe_hole_diameter - 2 c_n` | a real hole: a mounting hole, a nut, a bearing |
+
+   The notch is open so a board of any width fits in it. The probe sizes are measurements of the user's parts and there is no default set, the rule `webcam-stand/0.1` set: a defaulted pin diameter is a pin nobody measured. `measured_from` is required and recorded.
+
+3. **A column is labelled by a count, not by text.** Column `n` carries `n + 1` round through-dots in rows of three, the tally `lens-fit-gauge/0.1` uses (its 2.0 mm dots were read on a print, ledger run 86). At a 0.4 mm nozzle embossed digits a few millimetres high are not dependable, and a dot is the same in every orientation. The ladders need no label: a hole, a notch and a peg cannot be taken for each other.
+
+4. **A reference pair for the two offsets.** At the end of the plate, a square window and a square tongue of one drawn width, `reference_width`. A caliper's inside jaws read the window and its outside jaws read the tongue. The pair is small on purpose: an axis scale error of 0.1 % moves a 10 mm reading by 0.01 mm, so what the caliper sees is the offset, not the scale, which the machine record's `axis_calibration` owns.
+
+5. **Orientation is an input and is the entry's key.** `xy` prints the plate flat. `xz` and `yz` stand it on its bottom edge with a foot under it, notches opening upward, so the holes, notches, window and tongue have their cross-section in the named plane. The peg ladder is refused in `xz` and `yz`: a peg would be an unsupported horizontal cylinder. That is reasoned, not printed.
+
+6. **Reading to field.**
+
+   | Field of the fit entry | Reading | Arithmetic |
+   |---|---|---|
+   | `clearance.press`, `.snug`, `.sliding`, `.loose` | the tightest column of one named ladder in which the real part gives that grade | `value_mm = clearance_start + n * clearance_step` |
+   | `inner_offset` | caliper across the window, `m_in` | `value_mm = m_in - reference_width` |
+   | `outer_offset` | caliper across the tongue, `m_out` | `value_mm = m_out - reference_width` |
+
+   The clearance is the drawn gap per side between the printed feature and the **measured** size of the real part. That is the figure a model input wants: `webcam-stand/0.1` draws its notch as clip width plus the clearance each side. `how_measured` names the ladder, the part and what was done; the grades' tests are in `examples/printer-fit-gauge/README.md`, because OpenBuildCore's record names the four grades and does not say what tells one from the next.
+
+   With no caliper, a rigid part of known diameter brackets the inner offset: if it enters hole `n` and not hole `n - 1`, the hole's offset lies between `-2 c_n` and `-2 c_(n-1)`, so `inner_offset` is `-(2 c_n - clearance_step)` give or take `clearance_step`. `lens-fit-gauge/0.1` was read this way (0.25 mm undersize, give or take 0.13, run 86). It is coarser than a caliper and `how_measured` must say which was used.
+
+7. **The resolution floor is measured, not carried over.** `lens-fit-gauge/0.1` takes a quarter of the step between bores. Here the floor is `min(2 * clearance_step, smallest feature / 8)`. The first term keeps the voxel no larger than the difference between neighbouring columns' drawn sizes; the second is the scan-bench parts' eight voxels across a hole, which keeps the open-hole gate's probe four voxels wide. Measured on 2026-12-15 (PicoGK 2.2.0, Windows x64) on the mesh, since the mesh is what is exported: a gauge with a 0.1 mm step and sizes chosen off the voxel grid (pin 6.03, plate edge 3.07, hole 8.0), built at its 0.2 mm floor and at half of it. A hole's or a peg's diameter is twice the mean distance of the mesh's vertices from its axis; a notch's width is the distance between its two walls.
+
+   | Voxel, mm | Holes 5.83, 6.03, 6.23, 6.43 | Notches 2.87, 3.07, 3.27, 3.47 | Pegs 8.2, 8.0, 7.8, 7.6 |
+   |---|---|---|---|
+   | 0.2, the floor | 5.8267, 6.0268, 6.2269, 6.4270 | 2.8700, 3.0700, 3.2700, 3.4700 | 8.1976, 7.9976, 7.7975, 7.5975 |
+   | 0.1 | 5.8292, 6.0292, 6.2292, 6.4293 | 2.8700, 3.0700, 3.2700, 3.4700 | 8.1994, 7.9994, 7.7994, 7.5994 |
+
+   At the floor the worst departure is 0.0033 mm, a thirtieth of the step, and the holes and notches of an `xz` and a `yz` gauge come out the same. `GaugeAtItsFloorKeepsEveryRungApart` is this measurement as a test; it allows a quarter of the step and requires each hole and notch to be larger than the one before. Two things about the measurement are worth keeping. The first attempt inferred each size from the volume missing in a small box around the feature. It read a 2.8 mm notch as 2.769 mm and failed the test; at the same voxel it was off by up to 0.14 mm depending on where the box's own faces fell, while the mesh's walls did not move, so it was the ruler that was wrong and it was dropped. And the first test values (a 2.8 mm notch at a 0.2 mm voxel) put every flat wall on a voxel plane, the one place where a careless build and a careful one agree, which is why the sizes above are not round. A finer floor would buy nothing a printer can show and cost triangles: a 100 x 40 x 3 mm plate with eight holes was 1.8 million triangles at 0.1 mm and 7.2 million at 0.05 mm, so about 29 million at the 0.025 mm that the quarter-step rule would ask of a 0.05 mm step.
+
+**What the gauge cannot measure.**
+- Scale and skew. They are `axis_calibration`'s, and an offset read here is only an offset if that calibration has been verified.
+- Shrinkage as a property of the material.
+- A round outer feature in `xz` or `yz`, and an outer feature across the layers: the tongue is read along the plate's length only.
+- The two in-plane directions separately, as far as the record goes. In `xz` and `yz` the window's width lies along the layers and its height across them, under a bridge; the caliper reads both and the entry has one `inner_offset`. The reading procedure records both in `how_measured` and puts the larger departure in `value_mm`.
+- Whether a clearance carries over to another material, nozzle, layer height, orientation, feature size or week. Each print answers for its own key and its own probe sizes.
+- A printed part mated with another printed part. The ladders are read against real parts; a printed pair's gap differs by the two offsets.
+- Anything about a print it was not given: the model draws the gauge and knows nothing of the slicer's settings, the first layer's squash (which narrows the bottom of an `xy` hole), or the seam.
+
+**Consequences.** The gauge is one print per fit entry. A reading is tied to its run by the provenance sidecar, which lists every column's clearance and drawn sizes, so the arithmetic above can be redone from the record. The link from a stored fit entry to a model's clearance input is not built here.
