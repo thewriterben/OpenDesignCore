@@ -284,7 +284,7 @@ Three states, deliberately not two:
 
 | State | Meaning | Proposal |
 |---|---|---|
-| `Unknown` | no `axis_calibration` recorded | refused |
+| `Unknown` | no axis verified: no `axis_calibration` recorded, or one with none of x, y, z in it (amendment below) | refused |
 | `Partial` | some axes verified, others not | refused, naming the missing ones |
 | `Verified` | x, y and z each carry a date, a residual and a method | permitted |
 
@@ -301,6 +301,14 @@ Three states, deliberately not two:
 The proposal now carries the machine and its worst residual in the origin string alongside the material, so a reader six months later can ask "was the printer any good when this was taken?" without taking it on trust.
 
 **Cost, stated plainly.** Three extra CLI arguments on the propose path, and a cross-repo file read. The alternative was a machine fault permanently filed as a material property.
+
+**Amendment, 2026-12-15: the record gained a fourth key, and the reader names the keys it reads.** Version 1 of OpenBuildCore's machine record (its ADR-0011, merged as `8bbbb8a`) keeps `skew` beside `x`, `y` and `z` in `axis_calibration`, each key present only when it was measured. The reader walked every key as an axis, so it stopped on `skew` and the one real printer's record could not be read. It now reads `x`, `y` and `z` by name, and three things follow.
+
+- `skew` may be there and is not read. The three states are about each axis's scale against a known length; a measured angle between axes is neither a verified axis nor a missing one, so the state, the axes and the worst residual are what they would be without it.
+- A record with `skew` and no axis is `Unknown`, with a null residual, the same as no record: nothing about any axis is known. The table's first row now reads "no axis verified".
+- Any other key is refused by name. Both versions of OpenBuildCore's schema close that object, so such a key is a registry edited past the validator or a later version of the record, and what it means for the axes beside it is not this engine's to guess. This includes `X` in upper case, which the earlier reader folded to `x`. Passing unknown keys over was the other choice; it was not taken because the answer gates a write to a permanent record, and a refusal that names the key costs one line to lift when the record does gain a key.
+
+Not decided here: the reader does not look at the machine's own `schema_version`, and whether a recorded skew (corrected or not) should hold back a proposal is a question of its own. Skew moves diagonals, not lengths along an axis, so it is not folded into this gate without a measurement that says it should be.
 
 ---
 
