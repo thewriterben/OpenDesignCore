@@ -10,7 +10,7 @@ public sealed class MachineCalibrationException(string strMessage) : Exception(s
 /// </summary>
 public enum MachineCalibrationState
 {
-    /// <summary>Nobody has measured this machine. Not "bad" — unknown.</summary>
+    /// <summary>No axis has been verified. Not "bad" — unknown.</summary>
     Unknown,
 
     /// <summary>Some axes verified, others not. A part is measured on all three.</summary>
@@ -39,6 +39,13 @@ public enum MachineCalibrationState
 ///
 /// <para>OpenBuildCore owns machines; this type only reads its registry, the
 /// mirror of OpenBuildCore reading this engine's provenance sidecars.</para>
+///
+/// <para>It reads the <c>x</c>, <c>y</c> and <c>z</c> records of
+/// <c>axis_calibration</c>, which have the same shape in version 0 and
+/// version 1 of OpenBuildCore's machine record (its ADR-0011). Version 1 adds
+/// a <c>skew</c> record beside them; that one is allowed to be there and is
+/// not read. Any other key is refused by name. The record's own
+/// <c>schema_version</c> is not looked at.</para>
 /// </summary>
 public sealed record MachineCalibration
 {
@@ -59,6 +66,14 @@ public sealed record MachineCalibration
 
     /// <summary>The axes any part is measured on, and so the axes that must be verified.</summary>
     private static readonly string[] s_aRequiredAxes = ["x", "y", "z"];
+
+    /// <summary>
+    /// The one key of <c>axis_calibration</c> that is not an axis: the measured
+    /// angle between axes, in version 1 of OpenBuildCore's machine record. Its
+    /// value is never read here. This type answers whether each axis was
+    /// checked against a known length, and an angle is not that.
+    /// </summary>
+    private const string c_strSkewKey = "skew";
 
     /// <summary>
     /// Read one machine's calibration from an OpenBuildCore machines.json.
@@ -124,18 +139,55 @@ public sealed record MachineCalibration
             };
         }
 
+        // Both versions of OpenBuildCore's machine schema close this object:
+        // x, y and z in version 0, and skew beside them in version 1. A key
+        // outside those four is a registry edited past the validator, or a
+        // later version of the record. It is refused, not passed over: what
+        // it means for the axes beside it is not something to guess at when
+        // the answer decides whether a figure goes into a material profile.
+        foreach (JsonProperty oEntry in oCal.EnumerateObject())
+        {
+            if (oEntry.Name != c_strSkewKey && !s_aRequiredAxes.Contains(oEntry.Name))
+            {
+                throw new MachineCalibrationException(
+                    $"Machine '{strMachineId}' has an axis_calibration key '{oEntry.Name}' that "
+                    + "this reader does not know. It knows x, y, z and skew (which it does not "
+                    + "read). Another key may change what those mean, so it stops rather than "
+                    + "guess. Run OpenBuildCore's validator over this registry; if the machine "
+                    + "record has gained a key, this reader has to be taught it.");
+            }
+        }
+
+        // The axes are read by name. Walking every key took whatever was
+        // there for an axis, and stopped on skew for want of a residual_pct.
         List<string> aVerified = [];
         double fWorst = 0;
-        foreach (JsonProperty oAxis in oCal.EnumerateObject())
+        foreach (string strAxis in s_aRequiredAxes)
         {
-            aVerified.Add(oAxis.Name.ToLowerInvariant());
+            if (!oCal.TryGetProperty(strAxis, out JsonElement oAxis)) continue;
+            aVerified.Add(strAxis);
             // OpenBuildCore's validator has already refused a half-made claim
             // — a date without a residual, a residual without a method — so a
             // record that is present here is a record that is complete.
-            double fResidual = Math.Abs(FResidual(oAxis.Value, strMachineId, oAxis.Name));
+            double fResidual = Math.Abs(FResidual(oAxis, strMachineId, strAxis));
             if (fResidual > fWorst) fWorst = fResidual;
         }
-        aVerified.Sort(StringComparer.Ordinal);
+
+        if (aVerified.Count == 0)
+        {
+            // A record with a skew measurement and no axis, which version 1
+            // allows: each key is there only when it was measured. Nothing
+            // about any axis is known, and null is how that is said.
+            return new MachineCalibration
+            {
+                MachineId = strMachineId,
+                State = MachineCalibrationState.Unknown,
+                VerifiedAxes = [],
+                WorstResidualPct = null,
+                Reason = $"machine '{strMachineId}' has an axis calibration record with none of "
+                         + "x, y, z in it",
+            };
+        }
 
         List<string> aMissing = [.. s_aRequiredAxes.Where(a => !aVerified.Contains(a))];
         if (aMissing.Count > 0)
@@ -145,7 +197,7 @@ public sealed record MachineCalibration
                 MachineId = strMachineId,
                 State = MachineCalibrationState.Partial,
                 VerifiedAxes = aVerified,
-                WorstResidualPct = aVerified.Count > 0 ? fWorst : null,
+                WorstResidualPct = fWorst,
                 Reason = $"machine '{strMachineId}' has {string.Join(", ", aVerified)} verified "
                          + $"but not {string.Join(", ", aMissing)}",
             };
