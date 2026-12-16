@@ -6,6 +6,7 @@ using OpenDesignCore.Import;
 using OpenDesignCore.Models;
 using OpenDesignCore.Provenance;
 using OpenDesignCore.Runs;
+using OpenDesignCore.Verification;
 
 namespace OpenDesignCore.Mcp;
 
@@ -60,13 +61,17 @@ public sealed class OdcTools
             summary = "Stand a webcam's own monitor clip closes on: a base, a mast, and a notch in the "
                 + "mast's top whose floor is the rail the clip grips and whose sides are two cheeks. "
                 + "The four clip_* figures are measured on the real webcam and none has a default; "
-                + "grip_clearance_mm is the gap each side between clip and cheek, from a fit record.",
+                + "grip_clearance_mm is the gap each side between clip and cheek. It has two "
+                + "sources and a run takes exactly one: a typed number, or a measurement read "
+                + "from a machine record's fit block, named by the eight fit_* parameters.",
             parameters = new[]
             {
                 "clip_width_mm", "clip_min_grip_mm", "clip_max_grip_mm", "clip_front_lip_depth_mm",
-                "measured_from", "grip_clearance_mm", "rail_thickness_mm", "rail_height_mm",
+                "measured_from", "rail_thickness_mm", "rail_height_mm",
                 "cheek_width_mm", "cheek_height_mm", "base_thickness_mm", "base_width_mm",
-                "base_front_mm", "base_back_mm", "voxel_mm",
+                "base_front_mm", "base_back_mm", "voxel_mm", "grip_clearance_mm",
+                "fit_machines_path", "fit_machine_id", "fit_material", "fit_nozzle_diameter_mm",
+                "fit_layer_height_mm", "fit_orientation", "fit_grade", "fit_as_of",
             },
             resolution_floor = "min(grip_clearance_mm, min(cheek_width_mm, rail_thickness_mm, base_thickness_mm) / 2)",
             run_tool = (string?)"run_webcam_stand",
@@ -376,14 +381,13 @@ public sealed class OdcTools
     }
 
     [McpServerTool(Name = "run_webcam_stand")]
-    [Description("Run the webcam stand model: a printed stand that a webcam's own monitor clip closes on. Every figure is required and none has a default, because webcams differ: the four clip figures are measured on the real webcam, and the clearance comes from a fit record for the printer. Do not estimate a measurement to make a call succeed. Deterministic: writes a content-addressed STL, a provenance sidecar and a ledger row.")]
+    [Description("Run the webcam stand model: a printed stand that a webcam's own monitor clip closes on. No figure has a default, because webcams and printers differ: the four clip figures are measured on the real webcam, and the clearance has exactly one source per run. Either give gripClearanceMm, a typed number, or give all eight fit* parameters, and the clearance is read from the fit block of the user's machine record: one measurement, for that machine, material, nozzle, layer height, orientation and grade. Giving both, neither, or some of the eight is refused. A measurement that is missing, is for another key or orientation, or is past its valid_until on fitAsOf is refused, never replaced by a nearby one; then ask the user for a typed number or for the gauge to be printed and read. Do not estimate a measurement to make a call succeed. Deterministic: writes a content-addressed STL, a provenance sidecar and a ledger row.")]
     public static string RunWebcamStand(
         [Description("Width of the webcam's clip where it sits on a screen's top edge, mm. Measured on the webcam.")] double clipWidthMm,
         [Description("Thinnest edge the clip closes on and still holds, mm. Measured on the webcam.")] double clipMinGripMm,
         [Description("Thickest edge the clip opens to, mm. Measured on the webcam.")] double clipMaxGripMm,
         [Description("How far the clip's front lip reaches down the front of the edge it sits on, mm. Measured on the webcam.")] double clipFrontLipDepthMm,
         [Description("Which webcam the four clip figures were measured on, and how, e.g. the make and model, the tool, the date. Recorded in provenance as given. Required; blank is refused.")] string measuredFrom,
-        [Description("Gap between the clip and each cheek, mm per side. From a fit record for this printer and material. Required; no default.")] double gripClearanceMm,
         [Description("Thickness of the rail the clip closes on, mm. Must lie between clipMinGripMm and clipMaxGripMm.")] double railThicknessMm,
         [Description("Height of the rail's top above the surface the stand rests on, mm.")] double railHeightMm,
         [Description("Width of each cheek beside the clip, mm.")] double cheekWidthMm,
@@ -392,9 +396,22 @@ public sealed class OdcTools
         [Description("Base plate width, mm. At least clipWidthMm + 2 gripClearanceMm + 2 cheekWidthMm.")] double baseWidthMm,
         [Description("Rail front face to the base's front edge, mm. The lens side.")] double baseFrontMm,
         [Description("Rail back face to the base's back edge, mm.")] double baseBackMm,
-        [Description("Voxel size in mm. Required; no default. Refused when coarser than the model's resolution floor (see list_models).")] double voxelMm)
+        [Description("Voxel size in mm. Required; no default. Refused when coarser than the model's resolution floor (see list_models).")] double voxelMm,
+        [Description("Gap between the clip and each cheek, mm per side, as a typed number. Give this OR the eight fit* parameters, never both. Leaving it out does not mean a default: with no fit* parameters either, the call is refused.")] double? gripClearanceMm = null,
+        [Description("Path to the user's OpenBuildCore machines.json, relative to the working root. One of the eight fit* parameters: give all eight to read the clearance from the machine record, or none.")] string? fitMachinesPath = null,
+        [Description("machine_id of the printer in that file, exactly as the record spells it.")] string? fitMachineId = null,
+        [Description("Material the stand will be printed in, as the fit entry spells it, e.g. pla.")] string? fitMaterial = null,
+        [Description("Nozzle diameter the stand will be printed with, mm. Part of the fit entry's key.")] double? fitNozzleDiameterMm = null,
+        [Description("Layer height the stand will be printed at, mm. Part of the fit entry's key.")] double? fitLayerHeightMm = null,
+        [Description("Plane the notch's cross-section is printed in: xy, xz or yz. Standing as modelled, base on the bed, the notch is in xz; laid on its back it is in xy. A fit measured in one plane is not used for another.")] string? fitOrientation = null,
+        [Description("Grade of fit wanted between clip and notch: press, snug, sliding or loose (examples/printer-fit-gauge/README.md says what each means). The notch needs a clearance above zero.")] string? fitGrade = null,
+        [Description("The day this run is made on, written yyyy-MM-dd. The measurement is refused when this is after its valid_until. Required with the fit* parameters; the server does not read the clock.")] string? fitAsOf = null)
     {
         McpGuard.CheckVoxelSize((float)voxelMm);
+
+        MachineFitClearance? oFit = OGripClearanceFit(
+            gripClearanceMm, fitMachinesPath, fitMachineId, fitMaterial, fitNozzleDiameterMm,
+            fitLayerHeightMm, fitOrientation, fitGrade, fitAsOf);
 
         WebcamStandParams oParams = new()
         {
@@ -402,7 +419,9 @@ public sealed class OdcTools
             ClipMinGripMm = (float)clipMinGripMm,
             ClipMaxGripMm = (float)clipMaxGripMm,
             ClipFrontLipDepthMm = (float)clipFrontLipDepthMm,
-            GripClearanceMm = (float)gripClearanceMm,
+            GripClearanceMm = oFit is null
+                ? (float)gripClearanceMm!.Value
+                : WebcamStandRun.FGripClearanceMm(oFit),
             RailThicknessMm = (float)railThicknessMm,
             RailHeightMm = (float)railHeightMm,
             CheekWidthMm = (float)cheekWidthMm,
@@ -426,7 +445,7 @@ public sealed class OdcTools
         {
             oResult = WebcamStandRun.Execute(
                 oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath,
-                strCommit: "mcp");
+                strCommit: "mcp", oGripClearanceFit: oFit);
         }
         catch (Exception e) when (e is ArgumentException or ResolutionFloorException
             or GeometryValidationException)
@@ -434,13 +453,112 @@ public sealed class OdcTools
             throw new McpGuardException(e.Message);
         }
 
+        if (oFit is null)
+        {
+            return StrJson(new
+            {
+                run_id = oResult.RunId,
+                artifact_sha256 = oResult.ArtifactSha256,
+                provenance_sha256 = oResult.ProvenanceSha256,
+                artifact_path = oResult.ArtifactPath,
+            });
+        }
+
+        // A linked run answers with the measurement it built with, so the
+        // caller can tell the user the number and, above all, how_measured:
+        // the record does not say which ladder a clearance was read on, and
+        // that sentence is the only place a person can see it.
         return StrJson(new
         {
             run_id = oResult.RunId,
             artifact_sha256 = oResult.ArtifactSha256,
             provenance_sha256 = oResult.ProvenanceSha256,
             artifact_path = oResult.ArtifactPath,
+            grip_clearance_fit = oFit.ORecorded(),
         });
+    }
+
+    /// <summary>
+    /// The one source of the stand's clearance (ADR-0027): null when it is the
+    /// typed number, the measurement when it is read from a machine record.
+    /// Both, neither, and a fit named in part are refused here, before any
+    /// file is opened, so the refusal names the parameters and not a record.
+    /// </summary>
+    private static MachineFitClearance? OGripClearanceFit(
+        double? gripClearanceMm, string? fitMachinesPath, string? fitMachineId,
+        string? fitMaterial, double? fitNozzleDiameterMm, double? fitLayerHeightMm,
+        string? fitOrientation, string? fitGrade, string? fitAsOf)
+    {
+        (string StrName, bool BGiven)[] aFit =
+        [
+            (nameof(fitMachinesPath), fitMachinesPath is not null),
+            (nameof(fitMachineId), fitMachineId is not null),
+            (nameof(fitMaterial), fitMaterial is not null),
+            (nameof(fitNozzleDiameterMm), fitNozzleDiameterMm is not null),
+            (nameof(fitLayerHeightMm), fitLayerHeightMm is not null),
+            (nameof(fitOrientation), fitOrientation is not null),
+            (nameof(fitGrade), fitGrade is not null),
+            (nameof(fitAsOf), fitAsOf is not null),
+        ];
+        string[] aGiven = [.. aFit.Where(o => o.BGiven).Select(o => o.StrName)];
+        string[] aMissing = [.. aFit.Where(o => !o.BGiven).Select(o => o.StrName)];
+
+        if (gripClearanceMm is not null && aGiven.Length > 0)
+        {
+            throw new McpGuardException(
+                $"{WebcamStandModel.StrModelId}: the grip clearance was given twice: as the typed "
+                + $"number gripClearanceMm and by {string.Join(", ", aGiven)}. A run takes its "
+                + "clearance from exactly one source, so that its provenance can say which. Give "
+                + "gripClearanceMm alone, or the eight fit* parameters alone.");
+        }
+        if (gripClearanceMm is null && aGiven.Length == 0)
+        {
+            throw new McpGuardException(
+                $"{WebcamStandModel.StrModelId}: the grip clearance has no source. Give "
+                + "gripClearanceMm, a typed number, or all eight fit* parameters to read it from "
+                + "the machine record. There is no default clearance.");
+        }
+        if (gripClearanceMm is not null)
+            return null;
+
+        if (aMissing.Length > 0)
+        {
+            throw new McpGuardException(
+                $"{WebcamStandModel.StrModelId}: the fit entry is named in part. Missing: "
+                + $"{string.Join(", ", aMissing)}. A measurement is found by all of machine, "
+                + "material, nozzle, layer height, orientation and grade, and judged against "
+                + "the day given; none of them is filled in for the caller.");
+        }
+
+        if (!DateOnly.TryParseExact(
+            fitAsOf, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out DateOnly oAsOf))
+        {
+            throw new McpGuardException(
+                $"{WebcamStandModel.StrModelId}: fitAsOf '{fitAsOf}' is not a day written "
+                + "yyyy-MM-dd.");
+        }
+
+        string strMachines = McpGuard.StrResolveInsideRoot(StrRoot, fitMachinesPath!);
+        try
+        {
+            return MachineFitClearance.ORead(strMachines, new MachineFitRequest
+            {
+                MachineId = fitMachineId!,
+                Material = fitMaterial!,
+                NozzleDiameterMm = fitNozzleDiameterMm!.Value,
+                LayerHeightMm = fitLayerHeightMm!.Value,
+                Orientation = fitOrientation!,
+                Grade = fitGrade!,
+                AsOf = oAsOf,
+            });
+        }
+        catch (MachineFitException e)
+        {
+            // Only McpGuardException's message reaches the caller, and which
+            // way the record failed is the whole of what the caller needs.
+            throw new McpGuardException(e.Message);
+        }
     }
 
     [McpServerTool(Name = "run_scan_bench_camera_plate")]

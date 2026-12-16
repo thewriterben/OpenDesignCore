@@ -286,9 +286,254 @@ public sealed class McpToolsTests : IDisposable
         // run_enclosure and run_cradle default their clearance and wall. This
         // tool must not: a defaulted clip width is a webcam nobody measured, and
         // a defaulted clearance is a fit nobody recorded.
-        Assert.All(
-            typeof(OdcTools).GetMethod(nameof(OdcTools.RunWebcamStand))!.GetParameters(),
-            o => Assert.False(o.HasDefaultValue, $"{o.Name} has a default"));
+        //
+        // The clearance has two sources (ADR-0027), so the parameters of each
+        // may be left out, and those nine only. Left out means null and never a
+        // number: the tool refuses a call that names neither source
+        // (RunWebcamStand_TakesItsClearanceFromExactlyOneSource).
+        string[] aClearanceSources =
+        [
+            "gripClearanceMm", "fitMachinesPath", "fitMachineId", "fitMaterial",
+            "fitNozzleDiameterMm", "fitLayerHeightMm", "fitOrientation", "fitGrade", "fitAsOf",
+        ];
+        System.Reflection.ParameterInfo[] aParams =
+            typeof(OdcTools).GetMethod(nameof(OdcTools.RunWebcamStand))!.GetParameters();
+
+        Assert.Equal(aClearanceSources, aParams.Where(o => o.HasDefaultValue).Select(o => o.Name));
+        Assert.All(aParams.Where(o => o.HasDefaultValue), o => Assert.Null(o.DefaultValue));
+    }
+
+    /// <summary>
+    /// Calls <c>run_webcam_stand</c> with the stated test values and the
+    /// clearance from whichever source the arguments name. Nothing here is
+    /// filled in: an argument left null reaches the tool as null.
+    /// </summary>
+    private static string StrRunWebcamStandWithClearance(
+        double? gripClearanceMm = null, string? fitMachinesPath = null, string? fitMachineId = null,
+        string? fitMaterial = null, double? fitNozzleDiameterMm = null, double? fitLayerHeightMm = null,
+        string? fitOrientation = null, string? fitGrade = null, string? fitAsOf = null)
+    {
+        OpenDesignCore.Models.WebcamStandParams o = WebcamStandTests.OTestValues();
+        return OdcTools.RunWebcamStand(
+            clipWidthMm: o.ClipWidthMm,
+            clipMinGripMm: o.ClipMinGripMm,
+            clipMaxGripMm: o.ClipMaxGripMm,
+            clipFrontLipDepthMm: o.ClipFrontLipDepthMm,
+            measuredFrom: "test values, not a webcam",
+            railThicknessMm: o.RailThicknessMm,
+            railHeightMm: o.RailHeightMm,
+            cheekWidthMm: o.CheekWidthMm,
+            cheekHeightMm: o.CheekHeightMm,
+            baseThicknessMm: o.BaseThicknessMm,
+            baseWidthMm: o.BaseWidthMm,
+            baseFrontMm: o.BaseFrontMm,
+            baseBackMm: o.BaseBackMm,
+            voxelMm: 0.2,
+            gripClearanceMm: gripClearanceMm,
+            fitMachinesPath: fitMachinesPath,
+            fitMachineId: fitMachineId,
+            fitMaterial: fitMaterial,
+            fitNozzleDiameterMm: fitNozzleDiameterMm,
+            fitLayerHeightMm: fitLayerHeightMm,
+            fitOrientation: fitOrientation,
+            fitGrade: fitGrade,
+            fitAsOf: fitAsOf);
+    }
+
+    /// <summary>
+    /// The same call with the clearance read from the fixture record
+    /// (<see cref="TestFitMachines"/>) under the working root, each part of
+    /// the entry's name overridable.
+    /// </summary>
+    private string StrRunWebcamStandFromRecord(
+        string strMachineId = TestFitMachines.StrBench, string strOrientation = "xz",
+        string strGrade = "snug", string strAsOf = "2026-12-15", string strPath = "registry/machines.json")
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+        TestMachines.StrWrite(Path.Combine(_strTempDir, "registry"), TestFitMachines.StrStandardFile());
+        return StrRunWebcamStandWithClearance(
+            fitMachinesPath: strPath, fitMachineId: strMachineId, fitMaterial: "pla",
+            fitNozzleDiameterMm: 0.4, fitLayerHeightMm: 0.2, fitOrientation: strOrientation,
+            fitGrade: strGrade, fitAsOf: strAsOf);
+    }
+
+    private static int NRecordedRuns()
+    {
+        using JsonDocument oRuns = JsonDocument.Parse(OdcTools.ListRuns());
+        return oRuns.RootElement.GetArrayLength();
+    }
+
+    [Fact]
+    public void RunWebcamStand_ReadsItsClearanceFromTheMachineRecord()
+    {
+        // The link against its absence, through the tool. The fixture's snug
+        // clearance in xz is 0.3 mm. A typed 0.3 must give the same part; a
+        // typed 0.5 must give another. If the tool read the record and built
+        // with anything else, one of the two comparisons fails.
+        using JsonDocument oLinked = JsonDocument.Parse(StrRunWebcamStandFromRecord());
+        using JsonDocument oSameTyped = JsonDocument.Parse(StrRunWebcamStandWithClearance(gripClearanceMm: 0.3));
+        using JsonDocument oOtherTyped = JsonDocument.Parse(StrRunWebcamStandWithClearance(gripClearanceMm: 0.5));
+
+        string? strLinked = oLinked.RootElement.GetProperty("artifact_sha256").GetString();
+        Assert.Equal(oSameTyped.RootElement.GetProperty("artifact_sha256").GetString(), strLinked);
+        Assert.NotEqual(oOtherTyped.RootElement.GetProperty("artifact_sha256").GetString(), strLinked);
+
+        // The answer carries the measurement, so the caller can say what the
+        // part was built from. A typed run's answer has no such block.
+        JsonElement oFit = oLinked.RootElement.GetProperty("grip_clearance_fit");
+        Assert.Equal("0.3", oFit.GetProperty("value_mm").GetString());
+        Assert.Equal(TestFitMachines.StrHow, oFit.GetProperty("how_measured").GetString());
+        Assert.Equal(TestFitMachines.StrValidUntil, oFit.GetProperty("valid_until").GetString());
+        Assert.False(oSameTyped.RootElement.TryGetProperty("grip_clearance_fit", out _));
+
+        // And the stored record of the run does too, read back as the
+        // assistant would read it.
+        using JsonDocument oProvenance = JsonDocument.Parse(
+            OdcTools.GetProvenance(oLinked.RootElement.GetProperty("run_id").GetInt64()));
+        JsonElement oInputs = oProvenance.RootElement.GetProperty("inputs");
+        Assert.Equal("0.30", oInputs.GetProperty("grip_clearance_mm").GetString());
+        Assert.Equal(TestFitMachines.StrBench, oInputs.GetProperty("grip_clearance_fit").GetProperty("machine_id").GetString());
+        Assert.Equal("xz", oInputs.GetProperty("grip_clearance_fit").GetProperty("orientation").GetString());
+        Assert.Equal("2026-12-15", oInputs.GetProperty("grip_clearance_fit").GetProperty("as_of").GetString());
+
+        using JsonDocument oTypedProvenance = JsonDocument.Parse(
+            OdcTools.GetProvenance(oSameTyped.RootElement.GetProperty("run_id").GetInt64()));
+        Assert.False(oTypedProvenance.RootElement.GetProperty("inputs").TryGetProperty("grip_clearance_fit", out _));
+    }
+
+    [Fact]
+    public void RunWebcamStand_TheGradeAndTheOrientationChooseTheNotch()
+    {
+        // xz snug is 0.3, xz loose is 0.6, xy snug is 0.2: three entries of one
+        // record, three different parts.
+        using JsonDocument oXzSnug = JsonDocument.Parse(StrRunWebcamStandFromRecord());
+        using JsonDocument oXzLoose = JsonDocument.Parse(StrRunWebcamStandFromRecord(strGrade: "loose"));
+        using JsonDocument oXySnug = JsonDocument.Parse(StrRunWebcamStandFromRecord(strOrientation: "xy"));
+
+        string[] aHashes =
+        [
+            oXzSnug.RootElement.GetProperty("artifact_sha256").GetString()!,
+            oXzLoose.RootElement.GetProperty("artifact_sha256").GetString()!,
+            oXySnug.RootElement.GetProperty("artifact_sha256").GetString()!,
+        ];
+        Assert.Equal(3, aHashes.Distinct().Count());
+        Assert.Equal("0.6", oXzLoose.RootElement.GetProperty("grip_clearance_fit").GetProperty("value_mm").GetString());
+        Assert.Equal("0.2", oXySnug.RootElement.GetProperty("grip_clearance_fit").GetProperty("value_mm").GetString());
+    }
+
+    [Fact]
+    public void RunWebcamStand_AMissingFitEntryIsRefused()
+    {
+        // No entry is not a reason to fall back to a number: nothing is built
+        // and nothing is recorded.
+        McpGuardException eNull = Assert.Throws<McpGuardException>(
+            () => StrRunWebcamStandFromRecord(strMachineId: TestFitMachines.StrUnmeasured));
+        Assert.Contains("has no fit measured", eNull.Message);
+
+        McpGuardException eVersion0 = Assert.Throws<McpGuardException>(
+            () => StrRunWebcamStandFromRecord(strMachineId: TestFitMachines.StrVersion0));
+        Assert.Contains("version 0 record", eVersion0.Message);
+
+        McpGuardException eGrade = Assert.Throws<McpGuardException>(
+            () => StrRunWebcamStandFromRecord(strGrade: "press"));
+        Assert.Contains("has no 'press' clearance measured", eGrade.Message);
+
+        McpGuardException eMachine = Assert.Throws<McpGuardException>(
+            () => StrRunWebcamStandFromRecord(strMachineId: "no-such-printer"));
+        Assert.Contains("No machine 'no-such-printer'", eMachine.Message);
+
+        McpGuardException eFile = Assert.Throws<McpGuardException>(
+            () => StrRunWebcamStandFromRecord(strPath: "registry/elsewhere.json"));
+        Assert.Contains("No machine registry", eFile.Message);
+
+        Assert.Equal(0, NRecordedRuns());
+    }
+
+    [Fact]
+    public void RunWebcamStand_TheWrongOrientationIsRefused()
+    {
+        // The record holds xz and xy. A stand printed in yz gets neither: a
+        // fit measured in one plane is not used for another.
+        McpGuardException e = Assert.Throws<McpGuardException>(
+            () => StrRunWebcamStandFromRecord(strOrientation: "yz"));
+
+        Assert.Contains("holds no fit entry", e.Message);
+        Assert.Contains("printed in yz", e.Message);
+        Assert.Contains("not used for another", e.Message);
+        Assert.Equal(0, NRecordedRuns());
+    }
+
+    [Fact]
+    public void RunWebcamStand_AnExpiredMeasurementIsRefused()
+    {
+        // valid_until is the last valid day; the day is the caller's argument.
+        using JsonDocument oLastDay = JsonDocument.Parse(
+            StrRunWebcamStandFromRecord(strAsOf: TestFitMachines.StrValidUntil));
+        Assert.True(oLastDay.RootElement.TryGetProperty("grip_clearance_fit", out _));
+
+        McpGuardException e = Assert.Throws<McpGuardException>(
+            () => StrRunWebcamStandFromRecord(strAsOf: "2027-06-02"));
+        Assert.Contains("expired", e.Message);
+        Assert.Equal(1, NRecordedRuns());
+
+        McpGuardException eDay = Assert.Throws<McpGuardException>(
+            () => StrRunWebcamStandFromRecord(strAsOf: "15/12/2026"));
+        Assert.Contains("yyyy-MM-dd", eDay.Message);
+    }
+
+    [Fact]
+    public void RunWebcamStand_TakesItsClearanceFromExactlyOneSource()
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+        TestMachines.StrWrite(Path.Combine(_strTempDir, "registry"), TestFitMachines.StrStandardFile());
+
+        // Both: which one built the part would be a guess.
+        McpGuardException eBoth = Assert.Throws<McpGuardException>(() => StrRunWebcamStandWithClearance(
+            gripClearanceMm: 0.3, fitMachinesPath: "registry/machines.json",
+            fitMachineId: TestFitMachines.StrBench, fitMaterial: "pla", fitNozzleDiameterMm: 0.4,
+            fitLayerHeightMm: 0.2, fitOrientation: "xz", fitGrade: "snug", fitAsOf: "2026-12-15"));
+        Assert.Contains("given twice", eBoth.Message);
+
+        // One stray fit parameter beside a typed number is still both.
+        McpGuardException eStray = Assert.Throws<McpGuardException>(
+            () => StrRunWebcamStandWithClearance(gripClearanceMm: 0.3, fitGrade: "snug"));
+        Assert.Contains("given twice", eStray.Message);
+        Assert.Contains("fitGrade", eStray.Message);
+
+        // Neither: there is no default clearance.
+        McpGuardException eNeither = Assert.Throws<McpGuardException>(() => StrRunWebcamStandWithClearance());
+        Assert.Contains("has no source", eNeither.Message);
+
+        // Part of a name: the missing parts are named, none is filled in.
+        McpGuardException ePart = Assert.Throws<McpGuardException>(() => StrRunWebcamStandWithClearance(
+            fitMachinesPath: "registry/machines.json", fitMachineId: TestFitMachines.StrBench,
+            fitMaterial: "pla", fitNozzleDiameterMm: 0.4, fitLayerHeightMm: 0.2, fitGrade: "snug"));
+        Assert.Contains("named in part", ePart.Message);
+        Assert.Contains("fitOrientation, fitAsOf", ePart.Message);
+
+        Assert.Equal(0, NRecordedRuns());
+    }
+
+    [Fact]
+    public void RunWebcamStand_ReadsNoMachineRecordOutsideTheWorkingRoot()
+    {
+        string strOutside = TestMachines.StrWrite(
+            Directory.CreateTempSubdirectory("odc-mcp-outside").FullName, TestFitMachines.StrStandardFile());
+        try
+        {
+            McpGuardException eAbsolute = Assert.Throws<McpGuardException>(
+                () => StrRunWebcamStandFromRecord(strPath: strOutside));
+            Assert.Contains("Absolute paths", eAbsolute.Message);
+
+            McpGuardException eEscape = Assert.Throws<McpGuardException>(
+                () => StrRunWebcamStandFromRecord(
+                    strPath: Path.Combine("..", Path.GetFileName(Path.GetDirectoryName(strOutside)!), "machines.json")));
+            Assert.Contains("escapes the working root", eEscape.Message);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(strOutside)!, recursive: true);
+        }
     }
 
     [Fact]
