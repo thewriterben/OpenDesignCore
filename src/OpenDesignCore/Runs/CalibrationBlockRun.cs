@@ -51,7 +51,7 @@ public static class CalibrationBlockRun
         {
             throw new ResolutionFloorException(
                 $"{CalibrationBlockModel.StrModelId}: voxel size {fVoxelSizeMm} mm exceeds the "
-                + $"resolution floor {fFloor:F4} mm (a fiftieth of the smallest edge). Coarser "
+                + $"resolution floor {fFloor:F4} mm (a twentieth of the shelf height). Coarser "
                 + "than that and the exported block stops being recognisably the block that "
                 + "was asked for; refusing (ADR-0003).");
         }

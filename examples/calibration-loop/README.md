@@ -96,13 +96,19 @@ in Y; X and Z looked healthy.
 
 ```powershell
 dotnet run --project src/OpenDesignCore -c Release -- `
-  run-calibration-block --instrument-accuracy-mm 0.02
+  run-calibration-block --instrument-accuracy-mm 0.02 --voxel-mm 0.2
 ```
 
 `--instrument-accuracy-mm` is your caliper's stated accuracy — 0.02 mm on a
 typical digital one, 0.05 mm on a cheap one, and whatever the label says on
 yours. It takes no default because it decides, later, whether a deviation you
 measure is real or is the tool. It does **not** set the voxel size (see step 4).
+
+`--voxel-mm` is required too, as it is for every model run (ADR-0003). 0.2 mm
+is this block's resolution floor, a twentieth of the 4 mm shelf height: a
+finer value is accepted and a coarser one refused. Leave it out and the
+refusal names the floor. The run prints the step 4 command with the voxel size
+you gave, to four decimals.
 
 **The axes are deliberately unequal.** A calibration *cube* is the usual choice
 and it is the wrong one: at 20×20×20 a measurement taken across the wrong pair
