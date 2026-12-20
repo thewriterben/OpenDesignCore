@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace OpenDesignCore;
 
 /// <summary>
@@ -45,12 +43,9 @@ internal static class VoxelOption
             return false;
         }
 
-        // NumberStyles.Float, not the default: the default also takes a comma
-        // as a thousands separator, so "0,2" (a decimal comma) read as 2 mm.
-        bool bParsed = float.TryParse(
-            strValue, NumberStyles.Float, CultureInfo.InvariantCulture, out fVoxelMm);
-
-        if (!bParsed)
+        // The rule every number option is read by: it refuses a comma, which
+        // the default parse takes as a thousands mark, so "0,2" read as 2 mm.
+        if (!NumberOptions.BTryParse(strValue, out fVoxelMm))
         {
             strError = $"--voxel-mm '{strValue}' is not a number of millimetres.";
             return false;

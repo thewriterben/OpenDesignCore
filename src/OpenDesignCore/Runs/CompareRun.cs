@@ -552,8 +552,14 @@ public static class CompareRun
             aValues[i] = new float[aReadings.Length];
             for (int j = 0; j < aReadings.Length; j++)
             {
-                if (!float.TryParse(aReadings[j], CultureInfo.InvariantCulture, out aValues[i][j]))
-                    throw new ArgumentException($"--measured must be numeric, got '{strText}'.");
+                // The command line's one number rule, and finite: until
+                // 2026-12-20 "NaN", "Infinity" and "1e40" were taken as readings.
+                if (!NumberOptions.BTryParse(aReadings[j], out aValues[i][j])
+                    || !float.IsFinite(aValues[i][j]))
+                {
+                    throw new ArgumentException(
+                        $"--measured must be finite numbers, got '{aReadings[j]}' in '{strText}'.");
+                }
             }
         }
         return aValues;

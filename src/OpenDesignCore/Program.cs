@@ -22,6 +22,9 @@ using OpenDesignCore.Verification;
 //     --parts <dir>             OpenPartsCore checkout (default: $ODC_OPENPARTSCORE, else ../OpenPartsCore)
 //     --artifacts <dir>         artifact store (default: artifacts)
 //     --ledger <path>           ledger database (default: ledger.db)
+//   Every other command is listed with its options in the usage text at the
+//   end of this file. A number option is read by NumberOptions, --voxel-mm by
+//   VoxelOption.
 
 if (args is ["validate-data", .. string[] aRest])
 {
@@ -65,10 +68,11 @@ if (args is ["run-enclosure", ..])
         return 2;
     }
 
-    float FOpt(string strKey, float fDefault)
-        => oOpts.TryGetValue(strKey, out string? s)
-            ? float.Parse(s, System.Globalization.CultureInfo.InvariantCulture)
-            : fDefault;
+    NumberOptions oNumbers = new(oOpts);
+    float fClearanceMm = oNumbers.FSingleOr("clearance-mm", 0.30f);
+    float fWallMm = oNumbers.FSingleOr("wall-mm", 2.40f);
+    if (oNumbers.BRefused(Console.Error))
+        return 2;
 
     try
     {
@@ -77,8 +81,8 @@ if (args is ["run-enclosure", ..])
             strPartsRegistryDir: oOpts.GetValueOrDefault("parts", PartsRegistry.StrResolveDir(Environment.CurrentDirectory)),
             strPartId: oOpts.GetValueOrDefault("part", "electronic/esp32-s3-wroom-1"),
             fVoxelSizeMm: fVoxelMm,
-            fClearanceMm: FOpt("clearance-mm", 0.30f),
-            fWallMm: FOpt("wall-mm", 2.40f),
+            fClearanceMm: fClearanceMm,
+            fWallMm: fWallMm,
             strArtifactsDir: oOpts.GetValueOrDefault("artifacts", "artifacts"),
             strLedgerPath: oOpts.GetValueOrDefault("ledger", "ledger.db"),
             strCommit: StrGitCommit());
@@ -139,16 +143,17 @@ if (args is ["run-cradle", ..])
         return 2;
     }
 
-    float FOpt(string strKey, float fDefault)
-        => oOpts.TryGetValue(strKey, out string? s)
-            ? float.Parse(s, System.Globalization.CultureInfo.InvariantCulture)
-            : fDefault;
+    NumberOptions oNumbers = new(oOpts);
+    float fPostScale = oNumbers.FSingleOr("scale", 1.0f);
+    float fClearanceMm = oNumbers.FSingleOr("clearance-mm", 0.30f);
+    float fWallMm = oNumbers.FSingleOr("wall-mm", 2.40f);
+    float fSplitFraction = oNumbers.FSingleOr("split", 0.45f);
+    double? fSpan = oNumbers.FDouble("scale-ref-span");
+    if (oNumbers.BRefused(Console.Error))
+        return 2;
 
     try
     {
-        double? fSpan = oOpts.TryGetValue("scale-ref-span", out string? strSpan)
-            ? double.Parse(strSpan, System.Globalization.CultureInfo.InvariantCulture)
-            : null;
         OpenDesignCore.Import.ScaleReference? oScaleRef =
             oOpts.TryGetValue("scale-ref", out string? strScaleRef)
                 ? OpenDesignCore.Import.ScaleReference.OParse(strScaleRef, fSpan)
@@ -170,13 +175,13 @@ if (args is ["run-cradle", ..])
         CradleRunResult oResult = CradleRun.Execute(
             strStlPath: strStl,
             eUnits: eUnits,
-            fPostScale: FOpt("scale", 1.0f),
+            fPostScale: fPostScale,
             eOrigin: eScanOrigin,
             oScaleRef: oScaleRef,
             fVoxelSizeMm: fVoxelMm,
-            fClearanceMm: FOpt("clearance-mm", 0.30f),
-            fWallMm: FOpt("wall-mm", 2.40f),
-            fSplitFraction: FOpt("split", 0.45f),
+            fClearanceMm: fClearanceMm,
+            fWallMm: fWallMm,
+            fSplitFraction: fSplitFraction,
             strArtifactsDir: oOpts.GetValueOrDefault("artifacts", "artifacts"),
             strLedgerPath: oOpts.GetValueOrDefault("ledger", "ledger.db"),
             strCommit: StrGitCommit());
@@ -253,17 +258,25 @@ if (args is ["compare", ..])
         }
     }
 
+    // Every number is read before anything expensive runs, whichever
+    // instrument's branch would use it.
+    //
+    // One declared accuracy, whichever instrument produced the numbers.
+    // A caliper and a scanner are both instruments with a stated error,
+    // and the machinery downstream does not care which one it was.
+    NumberOptions oNumbers = new(oOpts);
+    float fInstrumentAccuracy = oNumbers.FSingleOr("instrument-accuracy-mm", 0f);
+    float fScanAccuracy = oNumbers.FSingleOr("scan-accuracy-mm", 0f);
+    float fAccuracy = oOpts.ContainsKey("instrument-accuracy-mm")
+        ? fInstrumentAccuracy
+        : fScanAccuracy;
+    float fZLowNominal = oNumbers.FSingleOr("nominal-step-z-mm", 0f);
+    double? fCmpSpan = oNumbers.FDouble("scale-ref-span");
+    if (oNumbers.BRefused(Console.Error))
+        return 2;
+
     try
     {
-        // One declared accuracy, whichever instrument produced the numbers.
-        // A caliper and a scanner are both instruments with a stated error,
-        // and the machinery downstream does not care which one it was.
-        float fAccuracy = oOpts.TryGetValue("instrument-accuracy-mm", out string? strInstr)
-            ? float.Parse(strInstr, System.Globalization.CultureInfo.InvariantCulture)
-            : oOpts.TryGetValue("scan-accuracy-mm", out string? strAcc)
-                ? float.Parse(strAcc, System.Globalization.CultureInfo.InvariantCulture)
-                : 0f;
-
         CompareRunResult oResult;
         if (bHasMeasured)
         {
@@ -271,9 +284,6 @@ if (args is ["compare", ..])
             // Four readings: X, Y, then the shelf and the tall face. The
             // nominal shelf height must be declared, because the design STL
             // knows its overall height but not where the step was put.
-            float fZLowNominal = oOpts.TryGetValue("nominal-step-z-mm", out string? strNs)
-                ? float.Parse(strNs, System.Globalization.CultureInfo.InvariantCulture)
-                : 0f;
             if (aM.Length == 4 && fZLowNominal <= 0)
             {
                 Console.Error.WriteLine(
@@ -352,9 +362,6 @@ if (args is ["compare", ..])
             OpenDesignCore.Import.ScaleReference? oCmpScaleRef;
             try
             {
-                double? fCmpSpan = oOpts.TryGetValue("scale-ref-span", out string? strCmpSpan)
-                    ? double.Parse(strCmpSpan, System.Globalization.CultureInfo.InvariantCulture)
-                    : null;
                 oCmpScaleRef = oOpts.TryGetValue("scale-ref", out string? strCmpScaleRef)
                     ? OpenDesignCore.Import.ScaleReference.OParse(strCmpScaleRef, fCmpSpan)
                     : null;
@@ -432,30 +439,24 @@ if (args is ["run-calibration-block", ..])
         oOpts[args[i][2..]] = args[i + 1];
     }
 
-    if (!oOpts.TryGetValue("instrument-accuracy-mm", out string? strAcc)
-        || !float.TryParse(strAcc, System.Globalization.CultureInfo.InvariantCulture, out float fInstrAcc))
-    {
-        Console.Error.WriteLine(
-            "--instrument-accuracy-mm is required and takes no default: it is recorded in "
-            + "provenance and decides, later, whether a measured deviation is real or "
-            + "instrument error. A typical digital caliper is 0.02 mm.");
-        return 2;
-    }
+    NumberOptions oNumbers = new(oOpts);
+    float fInstrAcc = oNumbers.FSingleRequired(
+        "instrument-accuracy-mm",
+        "--instrument-accuracy-mm is required and takes no default: it is recorded in "
+        + "provenance and decides, later, whether a measured deviation is real or "
+        + "instrument error. A typical digital caliper is 0.02 mm.");
 
     CalibrationBlockParams oDefault = CalibrationBlockModel.ODefault();
-    float FBlock(string strKey, float fDefault)
-        => oOpts.TryGetValue(strKey, out string? s)
-            ? float.Parse(s, System.Globalization.CultureInfo.InvariantCulture)
-            : fDefault;
-
     CalibrationBlockParams oBlock = new()
     {
-        XMm = FBlock("x-mm", oDefault.XMm),
-        YMm = FBlock("y-mm", oDefault.YMm),
-        ZMm = FBlock("z-mm", oDefault.ZMm),
-        StepZMm = FBlock("step-z-mm", oDefault.StepZMm),
-        TallDepthYMm = FBlock("tall-depth-y-mm", oDefault.TallDepthYMm),
+        XMm = oNumbers.FSingleOr("x-mm", oDefault.XMm),
+        YMm = oNumbers.FSingleOr("y-mm", oDefault.YMm),
+        ZMm = oNumbers.FSingleOr("z-mm", oDefault.ZMm),
+        StepZMm = oNumbers.FSingleOr("step-z-mm", oDefault.StepZMm),
+        TallDepthYMm = oNumbers.FSingleOr("tall-depth-y-mm", oDefault.TallDepthYMm),
     };
+    if (oNumbers.BRefused(Console.Error))
+        return 2;
 
     // Required like every model run's voxel size (ADR-0003); until 2026-12-20
     // a missing value fell back to the floor. A refusal for a missing value names
@@ -527,23 +528,19 @@ if (args is ["run-lens-gauge", ..])
     }
 
     LensFitGaugeParams oGaugeDefault = LensFitGaugeParams.ODefault();
-    float FGauge(string strKey, float fDefault)
-        => oOpts.TryGetValue(strKey, out string? s)
-            ? float.Parse(s, System.Globalization.CultureInfo.InvariantCulture)
-            : fDefault;
-
+    NumberOptions oNumbers = new(oOpts);
     LensFitGaugeParams oGauge = new()
     {
-        BoreStartMm = FGauge("bore-start-mm", oGaugeDefault.BoreStartMm),
-        BoreStepMm = FGauge("bore-step-mm", oGaugeDefault.BoreStepMm),
-        BoreCount = oOpts.TryGetValue("bore-count", out string? strBc)
-            ? int.Parse(strBc, System.Globalization.CultureInfo.InvariantCulture)
-            : oGaugeDefault.BoreCount,
-        BoreSpacingMm = FGauge("bore-spacing-mm", oGaugeDefault.BoreSpacingMm),
-        EdgeMarginMm = FGauge("edge-margin-mm", oGaugeDefault.EdgeMarginMm),
-        PlateThicknessMm = FGauge("plate-thickness-mm", oGaugeDefault.PlateThicknessMm),
-        TallyDotMm = FGauge("tally-dot-mm", oGaugeDefault.TallyDotMm),
+        BoreStartMm = oNumbers.FSingleOr("bore-start-mm", oGaugeDefault.BoreStartMm),
+        BoreStepMm = oNumbers.FSingleOr("bore-step-mm", oGaugeDefault.BoreStepMm),
+        BoreCount = oNumbers.NInt32Or("bore-count", oGaugeDefault.BoreCount),
+        BoreSpacingMm = oNumbers.FSingleOr("bore-spacing-mm", oGaugeDefault.BoreSpacingMm),
+        EdgeMarginMm = oNumbers.FSingleOr("edge-margin-mm", oGaugeDefault.EdgeMarginMm),
+        PlateThicknessMm = oNumbers.FSingleOr("plate-thickness-mm", oGaugeDefault.PlateThicknessMm),
+        TallyDotMm = oNumbers.FSingleOr("tally-dot-mm", oGaugeDefault.TallyDotMm),
     };
+    if (oNumbers.BRefused(Console.Error))
+        return 2;
 
     // Required like every model run's voxel size (ADR-0003); until 2026-12-20
     // a missing value fell back to the floor, a quarter of the bore step. A
@@ -621,48 +618,39 @@ if (args is ["run-camera-mount", ..])
     }
 
     CameraMountParams oMountDefault = CameraMountParams.ODefault();
-    float FMount(string strKey, float fDefault)
-        => oOpts.TryGetValue(strKey, out string? s)
-            ? float.Parse(s, System.Globalization.CultureInfo.InvariantCulture)
-            : fDefault;
-
+    NumberOptions oNumbers = new(oOpts);
     CameraMountParams oMount = new()
     {
-        BarrelDiameterMm = FMount("barrel-diameter-mm", oMountDefault.BarrelDiameterMm),
-        BoreDiameterMm = FMount("bore-diameter-mm", oMountDefault.BoreDiameterMm),
-        BarrelFreeLengthMm = FMount("barrel-free-length-mm", oMountDefault.BarrelFreeLengthMm),
-        LipDiameterMm = FMount("lip-diameter-mm", oMountDefault.LipDiameterMm),
-        AxisToUsbEdgeMm = FMount("axis-to-usb-edge-mm", oMountDefault.AxisToUsbEdgeMm),
-        BoardLengthMm = FMount("board-length-mm", oMountDefault.BoardLengthMm),
-        FloorDropMm = FMount("floor-drop-mm", oMountDefault.FloorDropMm),
-        BoreLandMm = FMount("bore-land-mm", oMountDefault.BoreLandMm),
-        PlateThicknessMm = FMount("plate-thickness-mm", oMountDefault.PlateThicknessMm),
-        LipPocketMm = FMount("lip-pocket-mm", oMountDefault.LipPocketMm),
-        BaseThicknessMm = FMount("base-thickness-mm", oMountDefault.BaseThicknessMm),
-        BaseFrontMm = FMount("base-front-mm", oMountDefault.BaseFrontMm),
-        BaseBackMm = FMount("base-back-mm", oMountDefault.BaseBackMm),
-        WidthMm = FMount("width-mm", oMountDefault.WidthMm),
-        PlateHeadroomMm = FMount("plate-headroom-mm", oMountDefault.PlateHeadroomMm),
-        LensTipFromPcbMm = FMount("lens-tip-from-pcb-mm", oMountDefault.LensTipFromPcbMm),
-        LensAxisFromLowXEdgeMm = oOpts.TryGetValue("lens-axis-from-low-x-edge-mm", out string? strLensX)
-            ? float.Parse(strLensX, System.Globalization.CultureInfo.InvariantCulture)
-            : oMountDefault.LensAxisFromLowXEdgeMm,
-        LensOnLowZFace = oOpts.TryGetValue("lens-on-low-z-face", out string? strLensFace)
-            ? bool.Parse(strLensFace)
-            : oMountDefault.LensOnLowZFace,
+        BarrelDiameterMm = oNumbers.FSingleOr("barrel-diameter-mm", oMountDefault.BarrelDiameterMm),
+        BoreDiameterMm = oNumbers.FSingleOr("bore-diameter-mm", oMountDefault.BoreDiameterMm),
+        BarrelFreeLengthMm = oNumbers.FSingleOr("barrel-free-length-mm", oMountDefault.BarrelFreeLengthMm),
+        LipDiameterMm = oNumbers.FSingleOr("lip-diameter-mm", oMountDefault.LipDiameterMm),
+        AxisToUsbEdgeMm = oNumbers.FSingleOr("axis-to-usb-edge-mm", oMountDefault.AxisToUsbEdgeMm),
+        BoardLengthMm = oNumbers.FSingleOr("board-length-mm", oMountDefault.BoardLengthMm),
+        FloorDropMm = oNumbers.FSingleOr("floor-drop-mm", oMountDefault.FloorDropMm),
+        BoreLandMm = oNumbers.FSingleOr("bore-land-mm", oMountDefault.BoreLandMm),
+        PlateThicknessMm = oNumbers.FSingleOr("plate-thickness-mm", oMountDefault.PlateThicknessMm),
+        LipPocketMm = oNumbers.FSingleOr("lip-pocket-mm", oMountDefault.LipPocketMm),
+        BaseThicknessMm = oNumbers.FSingleOr("base-thickness-mm", oMountDefault.BaseThicknessMm),
+        BaseFrontMm = oNumbers.FSingleOr("base-front-mm", oMountDefault.BaseFrontMm),
+        BaseBackMm = oNumbers.FSingleOr("base-back-mm", oMountDefault.BaseBackMm),
+        WidthMm = oNumbers.FSingleOr("width-mm", oMountDefault.WidthMm),
+        PlateHeadroomMm = oNumbers.FSingleOr("plate-headroom-mm", oMountDefault.PlateHeadroomMm),
+        LensTipFromPcbMm = oNumbers.FSingleOr("lens-tip-from-pcb-mm", oMountDefault.LensTipFromPcbMm),
+        LensAxisFromLowXEdgeMm = oNumbers.FSingle("lens-axis-from-low-x-edge-mm")
+            ?? oMountDefault.LensAxisFromLowXEdgeMm,
+        LensOnLowZFace = oNumbers.BSwitch("lens-on-low-z-face")
+            ?? oMountDefault.LensOnLowZFace,
     };
 
     // The assembly check (ADR-0024). Tolerance is an input like the voxel
     // size: no default, because a default would be a constant nobody chose.
-    if (!oOpts.TryGetValue("tolerance-mm", out string? strMountTol)
-        || !float.TryParse(strMountTol, System.Globalization.CultureInfo.InvariantCulture,
-                           out float fMountTolMm))
-    {
-        Console.Error.WriteLine(
-            "--tolerance-mm is required: the assembly check treats surfaces closer than this as "
-            + "touching, it must span at least two voxels, and it takes no default (ADR-0024).");
+    float fMountTolMm = oNumbers.FSingleRequired(
+        "tolerance-mm",
+        "--tolerance-mm is required: the assembly check treats surfaces closer than this as "
+        + "touching, it must span at least two voxels, and it takes no default (ADR-0024).");
+    if (oNumbers.BRefused(Console.Error))
         return 2;
-    }
     List<string> aFeatureErrors = [];
     PartFeatures? oBoardFeatures = PartsRegistry.OLoadFeatures(
         oOpts.GetValueOrDefault("parts", PartsRegistry.StrResolveDir(Environment.CurrentDirectory)),
@@ -742,14 +730,13 @@ if (args is ["run-sensor-node-enclosure", ..])
         Console.Error.WriteLine(strEncVoxelError);
         return 2;
     }
-    if (!oOpts.TryGetValue("tolerance-mm", out string? strEncTol)
-        || !float.TryParse(strEncTol, System.Globalization.CultureInfo.InvariantCulture, out float fEncTolMm))
-    {
-        Console.Error.WriteLine(
-            "--tolerance-mm is required: the assembly check treats surfaces closer than this as "
-            + "touching, it must span at least two voxels, and it takes no default (ADR-0024).");
+    NumberOptions oNumbers = new(oOpts);
+    float fEncTolMm = oNumbers.FSingleRequired(
+        "tolerance-mm",
+        "--tolerance-mm is required: the assembly check treats surfaces closer than this as "
+        + "touching, it must span at least two voxels, and it takes no default (ADR-0024).");
+    if (oNumbers.BRefused(Console.Error))
         return 2;
-    }
     List<string> aEncErrors = [];
     string strEncParts = oOpts.GetValueOrDefault("parts", PartsRegistry.StrResolveDir(Environment.CurrentDirectory));
     PartFeatures? oNodeFeatures = PartsRegistry.OLoadFeatures(
@@ -822,17 +809,15 @@ if (args is ["run-module-plate", ..])
         "plate-thickness-mm", "margin-mm", "post-height-mm",
         "post-diameter-mm", "screw-diameter-mm", "hole-clearance-mm",
     ];
+    NumberOptions oNumbers = new(oOpts);
     Dictionary<string, float> oPlateMm = [];
     foreach (string strFlag in aPlateFlags)
     {
-        if (!oOpts.TryGetValue(strFlag, out string? strValue)
-            || !float.TryParse(strValue, System.Globalization.CultureInfo.InvariantCulture, out float fValue))
-        {
-            Console.Error.WriteLine($"--{strFlag} is required and takes no default (ADR-0028).");
-            return 2;
-        }
-        oPlateMm[strFlag] = fValue;
+        oPlateMm[strFlag] = oNumbers.FSingleRequired(
+            strFlag, $"--{strFlag} is required and takes no default (ADR-0028).");
     }
+    if (oNumbers.BRefused(Console.Error))
+        return 2;
     List<string> aPlateErrors = [];
     PcbOutline? oPlateBoard = PartsRegistry.OLoadPcbOutline(
         oOpts.GetValueOrDefault("parts", PartsRegistry.StrResolveDir(Environment.CurrentDirectory)),
@@ -895,15 +880,14 @@ if (args is ["compensate", ..])
             + "recorded measurement, not a fresh calculation.");
         return 2;
     }
-    if (!oOpts.TryGetValue("max-axis-spread-pct", out string? strSpread)
-        || !double.TryParse(strSpread, System.Globalization.CultureInfo.InvariantCulture, out double fMaxSpread))
-    {
-        Console.Error.WriteLine(
-            "--max-axis-spread-pct is required and takes no default. How much X/Y "
-            + "disagreement still permits a single shrinkage factor is a process "
-            + "judgement, not a constant this tool may pick for you.");
+    NumberOptions oNumbers = new(oOpts);
+    double fMaxSpread = oNumbers.FDoubleRequired(
+        "max-axis-spread-pct",
+        "--max-axis-spread-pct is required and takes no default. How much X/Y "
+        + "disagreement still permits a single shrinkage factor is a process "
+        + "judgement, not a constant this tool may pick for you.");
+    if (oNumbers.BRefused(Console.Error))
         return 2;
-    }
 
     try
     {
@@ -1007,11 +991,10 @@ if (args is ["handoff", ..])
             aFlags.Add(args[i][2..]);
     }
 
-    if (!oOpts.TryGetValue("run", out string? strRun) || !long.TryParse(strRun, out long nRunId))
-    {
-        Console.Error.WriteLine("--run <ledger run id> is required.");
+    NumberOptions oNumbers = new(oOpts);
+    long nRunId = oNumbers.NInt64Required("run", "--run <ledger run id> is required.");
+    if (oNumbers.BRefused(Console.Error))
         return 2;
-    }
     if (!oOpts.TryGetValue("stage", out string? strStage))
     {
         Console.Error.WriteLine("--stage <dir> is required (the slicing workspace to copy the artifact into).");
@@ -1065,30 +1048,16 @@ if (args is ["verify-artifact", ..])
         }
         oOpts[args[i][2..]] = args[i + 1];
     }
-    if (!oOpts.TryGetValue("run", out string? strRun) || !long.TryParse(strRun, out long nRunId))
-    {
-        Console.Error.WriteLine("--run <ledger run id> is required.");
+    NumberOptions oNumbers = new(oOpts);
+    long nRunId = oNumbers.NInt64Required("run", "--run <ledger run id> is required.");
+    double fVolTol = oNumbers.FDoubleRequired(
+        "volume-tol-pct",
+        "--volume-tol-pct is required and takes no default: two kernels count volume "
+        + "differently by about a voxel shell, and how much of that you accept is a "
+        + "decision, not a constant.");
+    double? fBboxTol = oNumbers.FDouble("bbox-tol-mm");
+    if (oNumbers.BRefused(Console.Error))
         return 2;
-    }
-    if (!oOpts.TryGetValue("volume-tol-pct", out string? strVolTol)
-        || !double.TryParse(strVolTol, System.Globalization.CultureInfo.InvariantCulture, out double fVolTol))
-    {
-        Console.Error.WriteLine(
-            "--volume-tol-pct is required and takes no default: two kernels count volume " +
-            "differently by about a voxel shell, and how much of that you accept is a " +
-            "decision, not a constant.");
-        return 2;
-    }
-    double? fBboxTol = null;
-    if (oOpts.TryGetValue("bbox-tol-mm", out string? strBboxTol))
-    {
-        if (!double.TryParse(strBboxTol, System.Globalization.CultureInfo.InvariantCulture, out double f))
-        {
-            Console.Error.WriteLine("--bbox-tol-mm must be a number.");
-            return 2;
-        }
-        fBboxTol = f;
-    }
     string? strBlender = oOpts.GetValueOrDefault("blender") ?? Environment.GetEnvironmentVariable("ODC_BLENDER");
     if (string.IsNullOrWhiteSpace(strBlender) || !File.Exists(strBlender))
     {
@@ -1146,11 +1115,10 @@ if (args is ["render-thumbnail", ..])
         }
         oOpts[args[i][2..]] = args[i + 1];
     }
-    if (!oOpts.TryGetValue("run", out string? strRun) || !long.TryParse(strRun, out long nRunId))
-    {
-        Console.Error.WriteLine("--run <ledger run id> is required.");
+    NumberOptions oNumbers = new(oOpts);
+    long nRunId = oNumbers.NInt64Required("run", "--run <ledger run id> is required.");
+    if (oNumbers.BRefused(Console.Error))
         return 2;
-    }
     string? strBlender = oOpts.GetValueOrDefault("blender") ?? Environment.GetEnvironmentVariable("ODC_BLENDER");
     if (string.IsNullOrWhiteSpace(strBlender) || !File.Exists(strBlender))
     {
@@ -1191,30 +1159,48 @@ Console.WriteLine($"OpenDesignCore {strTool}");
 Console.WriteLine($"PicoGK assembly {strPicoGK} (pinned package 2.2.0, ADR-0008)");
 Console.WriteLine($"ShapeKernel: compiled from submodule tag ShapeKernel-v2.1.0");
 Console.WriteLine();
-Console.WriteLine("usage: OpenDesignCore validate-data [dir]");
-Console.WriteLine("       OpenDesignCore run-enclosure --voxel-mm <v> [--part <id>] [--clearance-mm <v>]");
-Console.WriteLine("                                    [--wall-mm <v>] [--data <dir>] [--artifacts <dir>] [--ledger <path>]");
+Console.WriteLine("usage: OpenDesignCore validate-data [dir] [--parts <dir>]");
+Console.WriteLine("       OpenDesignCore run-enclosure --voxel-mm <v> [--part <id>] [--clearance-mm <v>] [--wall-mm <v>]");
+Console.WriteLine("                                    [--data <dir>] [--parts <dir>] [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("       OpenDesignCore run-cradle --stl <path> --units <mm|cm|m|in|ft> --voxel-mm <v>");
 Console.WriteLine("                                 --scan-origin <cad-export|metrology-scan|photogrammetry>");
 Console.WriteLine("                                 [--scale-ref <length-mm>:<what was measured, and how>]");
 Console.WriteLine("                                 [--scale-ref-span <span in file units>]   (required for photogrammetry;");
 Console.WriteLine("                                                                            scale is derived, --scale refused)");
 Console.WriteLine("                                 [--clearance-mm <v>] [--wall-mm <v>] [--split <0..1>] [--scale <f>]");
+Console.WriteLine("                                 [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("       OpenDesignCore run-calibration-block --instrument-accuracy-mm <v> --voxel-mm <v>");
-Console.WriteLine("                                            [--x-mm <v>] [--y-mm <v>] [--z-mm <v>]");
+Console.WriteLine("                                            [--x-mm <v>] [--y-mm <v>] [--z-mm <v>] [--step-z-mm <v>]");
+Console.WriteLine("                                            [--tall-depth-y-mm <v>] [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("       OpenDesignCore run-lens-gauge --voxel-mm <v> [--bore-start-mm <v>] [--bore-step-mm <v>]");
 Console.WriteLine("                                     [--bore-count <n>] [--bore-spacing-mm <v>] [--edge-margin-mm <v>]");
 Console.WriteLine("                                     [--plate-thickness-mm <v>] [--tally-dot-mm <v>]");
 Console.WriteLine("                                     [--artifacts <dir>] [--ledger <path>]");
+Console.WriteLine("       OpenDesignCore run-camera-mount --voxel-mm <v> --tolerance-mm <v> [--parts <dir>]");
+Console.WriteLine("                                       [--accept-unverified-access <id>,<id>,...]");
+Console.WriteLine("                                       [--lens-axis-from-low-x-edge-mm <v>] [--lens-on-low-z-face <true|false>]");
+Console.WriteLine("                                       [--barrel-diameter-mm <v>] [--bore-diameter-mm <v>] [--barrel-free-length-mm <v>]");
+Console.WriteLine("                                       [--lip-diameter-mm <v>] [--axis-to-usb-edge-mm <v>] [--board-length-mm <v>]");
+Console.WriteLine("                                       [--floor-drop-mm <v>] [--bore-land-mm <v>] [--plate-thickness-mm <v>]");
+Console.WriteLine("                                       [--lip-pocket-mm <v>] [--base-thickness-mm <v>] [--base-front-mm <v>]");
+Console.WriteLine("                                       [--base-back-mm <v>] [--width-mm <v>] [--plate-headroom-mm <v>]");
+Console.WriteLine("                                       [--lens-tip-from-pcb-mm <v>] [--artifacts <dir>] [--ledger <path>]");
+Console.WriteLine("       OpenDesignCore run-sensor-node-enclosure --voxel-mm <v> --tolerance-mm <v> [--parts <dir>]");
+Console.WriteLine("                                                [--accept-unverified-access <id>,<id>,...]");
+Console.WriteLine("                                                [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("       OpenDesignCore run-module-plate --part <registry id> --voxel-mm <v> --plate-thickness-mm <v>");
 Console.WriteLine("                                       --margin-mm <v> --post-height-mm <v> --post-diameter-mm <v>");
 Console.WriteLine("                                       --screw-diameter-mm <v> --hole-clearance-mm <v>");
 Console.WriteLine("                                       [--parts <dir>] [--artifacts <dir>] [--ledger <path>]");
-Console.WriteLine("       OpenDesignCore compare --design <stl> --units <u> --voxel-mm <v>");
-Console.WriteLine("                              (--scan <stl> | --measured <X>x<Y>x<Zlow>x<Zhigh> --material <m>)");
+Console.WriteLine("       OpenDesignCore compare --design <stl> --units <u> --voxel-mm <v> --material <m>");
+Console.WriteLine("                              (--scan <stl> --scan-origin <cad-export|metrology-scan|photogrammetry>");
+Console.WriteLine("                                 [--scale-ref <length-mm>:<what was measured, and how>]");
+Console.WriteLine("                                 [--scale-ref-span <span in file units>]");
+Console.WriteLine("                               | --measured <X>x<Y>x<Z>, or <X>x<Y>x<Zlow>x<Zhigh> with --nominal-step-z-mm <v>)");
 Console.WriteLine("                              (each measured dimension takes 1..n comma-separated readings)");
-Console.WriteLine("                              [--nominal-step-z-mm <v>] [--instrument-accuracy-mm <v>]");
+Console.WriteLine("                              [--instrument-accuracy-mm <v>]");
 Console.WriteLine("                              [--filament-ref <catalog>:<dataset-version>:<path>[#uuid]]");
+Console.WriteLine("                              [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("       OpenDesignCore compensate --comparison <sha256> --max-axis-spread-pct <v>");
 Console.WriteLine("                                 [--propose-to-profile <key> --machines <path> --machine-id <id>");
 Console.WriteLine("                                  [--gcode <file the part was printed from>]]");
@@ -1222,11 +1208,24 @@ Console.WriteLine("                                 [--studio <url>] [--artifact
 Console.WriteLine("       OpenDesignCore handoff --run <id> --stage <dir> [--studio <url>]");
 Console.WriteLine("                              [--upload <gcode>] [--print <gcode>]");
 Console.WriteLine("                              [--offline] [--artifacts <dir>] [--ledger <path>]");
-Console.WriteLine("       OpenDesignCore verify-artifact --run <id> [--blender <exe>] [--volume-tol-pct <v>]");
+Console.WriteLine("       OpenDesignCore verify-artifact --run <id> --volume-tol-pct <v> [--blender <exe>]");
 Console.WriteLine("                                      [--bbox-tol-mm <v>] [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("       OpenDesignCore render-thumbnail --run <id> [--blender <exe>]");
 Console.WriteLine("                                       [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("                                       (a picture, not a measurement -- ADR-0022)");
+Console.WriteLine();
+Console.WriteLine("A number is written with a decimal point and no unit, such as 2.5. A decimal comma,");
+Console.WriteLine("a unit, NaN and Infinity are refused. Only --measured takes a comma: there it separates");
+Console.WriteLine("repeated readings of one dimension, so 40,5 is two readings.");
+
+// Reached with no arguments, and also when args[0] is not one of the
+// commands above. Until 2026-12-20 a misspelt command returned 0 like a
+// request for help, so a script that mistyped one saw success.
+if (args.Length > 0 && args[0] is not ("help" or "--help" or "-h"))
+{
+    Console.Error.WriteLine($"Unknown command '{args[0]}'. The usage text lists the commands.");
+    return 2;
+}
 return 0;
 
 static string StrGitCommit()
