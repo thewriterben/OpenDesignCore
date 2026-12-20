@@ -304,10 +304,11 @@ public static class ScanBenchRun
     }
 
     /// <summary>
-    /// What all four runs share: build and validate, mesh, store the STL and
-    /// its sidecar, append to the ledger.
+    /// What all four runs share, and <see cref="ModulePlateRun"/> with them:
+    /// build and validate, mesh, store the STL and its sidecar, append to the
+    /// ledger.
     /// </summary>
-    private static ScanBenchRunResult ORun(
+    internal static ScanBenchRunResult ORun(
         string strModelId,
         float fVoxelSizeMm,
         string strArtifactsDir,
@@ -391,6 +392,6 @@ public static class ScanBenchRun
     // Three decimals, not the two the other runs record. A clearance of
     // 0.125 mm is a plausible input here, and two decimals would record it as
     // 0.13: a sidecar that does not reproduce its own part.
-    private static string StrMm(float f) => f.ToString("F3", CultureInfo.InvariantCulture);
-    private static string StrF4(float f) => f.ToString("F4", CultureInfo.InvariantCulture);
+    internal static string StrMm(float f) => f.ToString("F3", CultureInfo.InvariantCulture);
+    internal static string StrF4(float f) => f.ToString("F4", CultureInfo.InvariantCulture);
 }

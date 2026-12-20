@@ -313,6 +313,180 @@ public static class PartsRegistry
         return aErrors.Count > nBefore ? null : aOut;
     }
 
+    /// <summary>
+    /// The one frame <c>attributes.pcb_outline</c> may be written in, word for
+    /// word as the OpenPartsCore records state it. Any other wording is refused
+    /// rather than guessed at: a plate drawn in the wrong frame is a mirror image
+    /// of the right one, and its posts miss the board's holes.
+    /// </summary>
+    public const string StrPcbOutlineFrame =
+        "Origin at the minimum x and y corner of the outline's bounding box, seen from the top side as "
+        + "the board file draws it; x and y along the file's axes.";
+
+    /// <summary>
+    /// The <c>attributes.pcb_outline</c> block of one entry, or null with the
+    /// reasons in <paramref name="aErrors"/>. Strict, like the features: a plate
+    /// is drilled against these numbers, so an unknown key, a hole outside the
+    /// outline or two holes that overlap is an error rather than something to skip.
+    ///
+    /// <para>
+    /// The frame's wording says "along the file's axes" and not which way y
+    /// points. Eagle draws y upward, which is the plate's +Y seen from above, so
+    /// only a record cited to an Eagle <c>.brd</c> file is read. A board file that
+    /// draws y downward, as KiCad's does, would give a mirrored plate in the same
+    /// words; such a record is refused until its frame says so.
+    /// </para>
+    /// </summary>
+    public static PcbOutline? OLoadPcbOutline(string strRegistryDir, string strId, List<string> aErrors)
+    {
+        // The schema's id pattern (OpenPartsCore part.schema.json), checked here
+        // because an MCP caller names the id: a name that cannot start with a dot
+        // or hold a separator cannot leave the data folder. `\z`, not `$`, which
+        // would let a trailing newline through.
+        if (!System.Text.RegularExpressions.Regex.IsMatch(
+                strId, @"^(boards|electronic|mechanical|material)/[a-z0-9][a-z0-9._-]*\z"))
+        {
+            aErrors.Add($"'{strId}' is not a registry part id (namespace/name, lower case).");
+            return null;
+        }
+        int nSlash = strId.IndexOf('/');
+        string strFile = Path.Combine(strRegistryDir, "data", strId[..nSlash], strId[(nSlash + 1)..] + ".json");
+        if (!File.Exists(strFile))
+        {
+            aErrors.Add($"{strId}: no registry file at {strFile}. Check out OpenPartsCore or set {StrEnvVar}.");
+            return null;
+        }
+        byte[] abFile = File.ReadAllBytes(strFile);
+        using JsonDocument? oDoc = ODocOrError(abFile, strFile, aErrors);
+        if (oDoc is null)
+            return null;
+        JsonElement oRoot = oDoc.RootElement;
+        if (oRoot.ValueKind != JsonValueKind.Object || !oRoot.TryGetProperty("id", out JsonElement oId)
+            || oId.ValueKind != JsonValueKind.String || oId.GetString() != strId)
+        {
+            aErrors.Add($"{strFile}: id does not match '{strId}'");
+            return null;
+        }
+        if (!oRoot.TryGetProperty("attributes", out JsonElement oAttr) || oAttr.ValueKind != JsonValueKind.Object
+            || !oAttr.TryGetProperty("pcb_outline", out JsonElement oPcb) || oPcb.ValueKind != JsonValueKind.Object)
+        {
+            aErrors.Add(
+                $"{strId}: the registry has no attributes.pcb_outline for this part. "
+                + "A plate drilled against nothing would hold nothing; refusing.");
+            return null;
+        }
+
+        int nBefore = aErrors.Count;
+        void Err(string s) => aErrors.Add($"{strId}: attributes.pcb_outline{s}");
+
+        UnknownKeys(oPcb, "", Err, "frame", "holes", "source", "x_mm", "y_mm");
+
+        string? strFrame = StrOrNull(oPcb, "frame");
+        if (strFrame != StrPcbOutlineFrame)
+            Err($".frame is '{strFrame ?? "(none)"}'; only '{StrPcbOutlineFrame}' is understood.");
+
+        double FNumber(JsonElement o, string strKey, string strWhere)
+        {
+            if (o.TryGetProperty(strKey, out JsonElement v) && v.ValueKind == JsonValueKind.Number
+                && double.IsFinite(v.GetDouble()))
+                return v.GetDouble();
+            Err($"{strWhere}.{strKey} missing or not a number");
+            return double.NaN;
+        }
+
+        double fX = FNumber(oPcb, "x_mm", ""), fY = FNumber(oPcb, "y_mm", "");
+        if (!(fX > 0) || !(fY > 0))
+            Err($" outline is {fX} x {fY} mm; both sides must be above 0.");
+
+        List<PcbHole> aHoles = [];
+        if (!oPcb.TryGetProperty("holes", out JsonElement oHoles)
+            || oHoles.ValueKind != JsonValueKind.Array || oHoles.GetArrayLength() == 0)
+        {
+            Err(".holes missing or empty: a plate with no posts holds nothing.");
+        }
+        else
+        {
+            int n = 0;
+            foreach (JsonElement o in oHoles.EnumerateArray())
+            {
+                string strWhere = $".holes[{n++}]";
+                if (o.ValueKind != JsonValueKind.Object)
+                {
+                    Err($"{strWhere} is not an object");
+                    continue;
+                }
+                UnknownKeys(o, strWhere, Err, "x_mm", "y_mm", "drill_mm", "plated");
+                double fHx = FNumber(o, "x_mm", strWhere), fHy = FNumber(o, "y_mm", strWhere);
+                double fDrill = FNumber(o, "drill_mm", strWhere);
+                bool bPlatedOk = o.TryGetProperty("plated", out JsonElement oPlated)
+                    && oPlated.ValueKind is JsonValueKind.True or JsonValueKind.False;
+                if (!bPlatedOk)
+                    Err($"{strWhere}.plated missing or not true or false");
+                if (double.IsNaN(fHx) || double.IsNaN(fHy) || double.IsNaN(fDrill) || !bPlatedOk)
+                    continue;
+                if (!(fDrill > 0))
+                {
+                    Err($"{strWhere}.drill_mm is {fDrill}; it must be above 0.");
+                    continue;
+                }
+                double fR = fDrill / 2;
+                if (fHx - fR < 0 || fHy - fR < 0 || fHx + fR > fX || fHy + fR > fY)
+                {
+                    Err($"{strWhere} at ({fHx}, {fHy}) with a {fDrill} mm drill is not inside the "
+                        + $"{fX} x {fY} mm outline.");
+                    continue;
+                }
+                aHoles.Add(new PcbHole(fHx, fHy, fDrill, oPlated.GetBoolean()));
+            }
+            for (int i = 0; i < aHoles.Count; i++)
+                for (int j = i + 1; j < aHoles.Count; j++)
+                {
+                    PcbHole a = aHoles[i], b = aHoles[j];
+                    double fGap = Math.Sqrt(((a.XMm - b.XMm) * (a.XMm - b.XMm)) + ((a.YMm - b.YMm) * (a.YMm - b.YMm)));
+                    if (fGap < (a.DrillMm + b.DrillMm) / 2)
+                        Err($".holes at ({a.XMm}, {a.YMm}) and ({b.XMm}, {b.YMm}) overlap.");
+                }
+        }
+
+        string strCitation = "";
+        string? strUrl = null, strRetrieved = null, strNote = null;
+        if (oPcb.TryGetProperty("source", out JsonElement oSrc) && oSrc.ValueKind == JsonValueKind.Object)
+        {
+            UnknownKeys(oSrc, ".source", Err, "citation", "url", "retrieved", "note");
+            strCitation = StrOrNull(oSrc, "citation") ?? "";
+            strUrl = StrOrNull(oSrc, "url");
+            strRetrieved = StrOrNull(oSrc, "retrieved");
+            strNote = StrOrNull(oSrc, "note");
+            if (string.IsNullOrWhiteSpace(strCitation))
+                Err(".source.citation missing or empty");
+            else if (!strCitation.EndsWith(".brd", StringComparison.Ordinal))
+                Err($".source.citation '{strCitation}' does not name an Eagle .brd file. The frame does not "
+                    + "say which way y points, and only Eagle's, upward, is known; refusing a possible mirror.");
+            NoSiyuan(strCitation, ".source.citation", Err);
+            NoSiyuan(strUrl, ".source.url", Err);
+        }
+        else
+        {
+            Err(".source missing: an outline nobody cited is not a measurement.");
+        }
+
+        if (aErrors.Count > nBefore)
+            return null;
+        return new PcbOutline
+        {
+            PartId = strId,
+            XMm = fX,
+            YMm = fY,
+            Holes = aHoles,
+            Citation = strCitation,
+            Url = strUrl,
+            Retrieved = strRetrieved,
+            Note = strNote,
+            FileSha256 = Convert.ToHexStringLower(SHA256.HashData(abFile)),
+            RegistryCommit = GitHead.StrResolve(strRegistryDir) ?? "unresolved",
+        };
+    }
+
     private static JsonDocument? ODocOrError(byte[] ab, string strFile, List<string> aErrors)
     {
         try
