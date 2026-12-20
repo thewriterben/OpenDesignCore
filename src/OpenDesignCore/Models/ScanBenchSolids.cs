@@ -6,7 +6,8 @@ namespace OpenDesignCore.Models;
 /// <summary>
 /// Solids and gates shared by the scan bench's four printed parts
 /// (<see cref="ScanBenchCameraPlateModel"/>, <see cref="ScanBenchPiPlateModel"/>,
-/// <see cref="ScanBenchFootModel"/>, <see cref="ScanBenchWasherModel"/>).
+/// <see cref="ScanBenchFootModel"/>, <see cref="ScanBenchWasherModel"/>), and by
+/// <see cref="ModulePlateModel"/>, which is the same kind of part.
 ///
 /// <para>
 /// All four are a bounding solid with holes cut through it, so they share two
@@ -49,14 +50,19 @@ internal static class ScanBenchSolids
     /// <c>sensor-node-enclosure</c> makes its bosses.
     /// </summary>
     public static Voxels VoxDiscZ(Library oLib, float fRadiusMm, float fZ0Mm, float fZ1Mm)
+        => VoxDiscZAt(oLib, 0, 0, fRadiusMm, fZ0Mm, fZ1Mm);
+
+    /// <summary>The same disc on a vertical axis through (x, y).</summary>
+    public static Voxels VoxDiscZAt(
+        Library oLib, float fXMm, float fYMm, float fRadiusMm, float fZ0Mm, float fZ1Mm)
     {
         Voxels voxBeam = Voxels.voxLatticeBeam(
-            oLib, new Vector3(0, 0, fZ0Mm - fRadiusMm), fRadiusMm,
-            new Vector3(0, 0, fZ1Mm + fRadiusMm), fRadiusMm);
+            oLib, new Vector3(fXMm, fYMm, fZ0Mm - fRadiusMm), fRadiusMm,
+            new Vector3(fXMm, fYMm, fZ1Mm + fRadiusMm), fRadiusMm);
         return voxBeam.voxBoolIntersect(VoxBox(
             oLib,
-            new Vector3(-fRadiusMm - 1, -fRadiusMm - 1, fZ0Mm),
-            new Vector3(fRadiusMm + 1, fRadiusMm + 1, fZ1Mm)));
+            new Vector3(fXMm - fRadiusMm - 1, fYMm - fRadiusMm - 1, fZ0Mm),
+            new Vector3(fXMm + fRadiusMm + 1, fYMm + fRadiusMm + 1, fZ1Mm)));
     }
 
     /// <summary>
@@ -105,6 +111,22 @@ internal static class ScanBenchSolids
     {
         Voxels voxProbe = VoxBox(oLib, vecMin, vecMax);
         RequireNothingIn(strModelId, voxProbe.voxBoolIntersect(voxResult), strWhat);
+    }
+
+    /// <summary>
+    /// Presence gate, the open-hole gate's opposite: a box that should lie
+    /// inside material must meet some. The envelope cannot see a post that
+    /// stands in the wrong place, as long as the plate fills the same box.
+    /// </summary>
+    public static void RequireMaterialIn(
+        string strModelId, Library oLib, Voxels voxResult,
+        Vector3 vecMin, Vector3 vecMax, string strWhat)
+    {
+        if (VoxBox(oLib, vecMin, vecMax).voxBoolIntersect(voxResult).bIsEmpty())
+        {
+            throw new GeometryValidationException(
+                $"{strModelId}: {strWhat} is missing. A probe inside where it should stand met no material.");
+        }
     }
 
     private static void RequireNothingIn(string strModelId, Voxels voxOverlap, string strWhat)

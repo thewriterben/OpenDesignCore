@@ -64,7 +64,7 @@ public sealed class McpVerifyToolsTests : IDisposable
     public void Registration_IsConditional()
     {
         // Same registration path as Program.cs: OdcTools always, OdcVerifyTools
-        // only with a config. Thirteen tools without, fourteen with.
+        // only with a config. Fourteen tools without, fifteen with.
         static List<string> ANames(bool bVerify)
         {
             ServiceCollection oServices = new();
@@ -76,7 +76,7 @@ public sealed class McpVerifyToolsTests : IDisposable
 
         Assert.DoesNotContain("verify_artifact", ANames(false));
         List<string> aWith = ANames(true);
-        Assert.Equal(14, aWith.Count);
+        Assert.Equal(15, aWith.Count);
         Assert.Contains("verify_artifact", aWith);
     }
 

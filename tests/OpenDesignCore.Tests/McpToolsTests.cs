@@ -125,6 +125,7 @@ public sealed class McpToolsTests : IDisposable
         Assert.Equal("run_scan_bench_foot", oRunTools[OpenDesignCore.Models.ScanBenchFootModel.StrModelId]);
         Assert.Equal("run_scan_bench_washer", oRunTools[OpenDesignCore.Models.ScanBenchWasherModel.StrModelId]);
         Assert.Equal("run_printer_fit_gauge", oRunTools[OpenDesignCore.Models.PrinterFitGaugeModel.StrModelId]);
+        Assert.Equal("run_module_plate", oRunTools[OpenDesignCore.Models.ModulePlateModel.StrModelId]);
         Assert.Null(oRunTools["calibration-block/0.2"]);
         Assert.Null(oRunTools[OpenDesignCore.Models.CameraMountModel.StrModelId]);
         Assert.Null(oRunTools["lens-fit-gauge/0.1"]);
@@ -775,6 +776,7 @@ public sealed class McpToolsTests : IDisposable
     [InlineData(nameof(OdcTools.RunScanBenchPiPlate))]
     [InlineData(nameof(OdcTools.RunScanBenchFoot))]
     [InlineData(nameof(OdcTools.RunScanBenchWasher))]
+    [InlineData(nameof(OdcTools.RunModulePlate))]
     public void RunScanBench_NoToolTakesADefaultForAnyFigure(string strMethod)
     {
         // A defaulted hole pattern is a board nobody measured, and a defaulted
@@ -784,6 +786,35 @@ public sealed class McpToolsTests : IDisposable
         Assert.All(aParams, o => Assert.False(o.HasDefaultValue, $"{strMethod}: {o.Name} has a default"));
         Assert.Contains(aParams, o => o.Name == "voxelMm");
         Assert.Contains(aParams, o => o.Name == "holeClearanceMm");
+    }
+
+    [Fact]
+    public void RunModulePlate_DrillsTheServersOwnRecordAndRefusesWhatItCannot()
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+        string strParts = Path.Combine(_strTempDir, "parts");
+        TestRegistry.StrWriteEntry(
+            strParts, "electronic", "test-board.json", ModulePlateTests.OTestRecord().ToJsonString());
+        Environment.SetEnvironmentVariable(OpenDesignCore.Data.PartsRegistry.StrEnvVar, strParts);
+
+        using JsonDocument oRun = JsonDocument.Parse(OdcTools.RunModulePlate(
+            ModulePlateTests.StrTestId, plateThicknessMm: 3, marginMm: 2, postHeightMm: 5,
+            postDiameterMm: 8, screwDiameterMm: 3, holeClearanceMm: 0.5, voxelMm: 0.5));
+        Assert.True(File.Exists(oRun.RootElement.GetProperty("artifact_path").GetString()));
+        string strProvenance = OdcTools.GetProvenance(oRun.RootElement.GetProperty("run_id").GetInt64());
+        Assert.Contains("registry_file_sha256", strProvenance);
+        Assert.Contains("test-board.brd", strProvenance);
+
+        // The caller names a part, never a path: the registry is the server's.
+        Assert.Contains("is not a registry part id", Assert.Throws<McpGuardException>(
+            () => OdcTools.RunModulePlate("electronic/../../outside", 3, 2, 5, 8, 3, 0.5, 0.5)).Message);
+        Assert.Contains("no registry file", Assert.Throws<McpGuardException>(
+            () => OdcTools.RunModulePlate("electronic/absent-board", 3, 2, 5, 8, 3, 0.5, 0.5)).Message);
+        // The model's own reasons reach the caller, as they do for the scan bench.
+        Assert.Contains("resolution floor", Assert.Throws<McpGuardException>(
+            () => OdcTools.RunModulePlate(ModulePlateTests.StrTestId, 3, 2, 5, 8, 3, 0.5, 0.6)).Message);
+        Assert.Contains("wider than the 3.2 mm drill", Assert.Throws<McpGuardException>(
+            () => OdcTools.RunModulePlate(ModulePlateTests.StrTestId, 3, 2, 5, 8, 3.3, 0.5, 0.5)).Message);
     }
 
     [Fact]
@@ -874,13 +905,14 @@ public sealed class McpToolsTests : IDisposable
             .GetServices<ModelContextProtocol.Server.McpServerTool>()
             .Select(o => o.ProtocolTool.Name)];
 
-        Assert.Equal(13, aNames.Count);
+        Assert.Equal(14, aNames.Count);
         foreach (string strExpected in new[]
         {
             "list_models", "list_parts", "list_runs", "get_provenance",
             "run_enclosure", "run_cradle", "run_webcam_stand", "handoff_to_studio",
             "run_scan_bench_camera_plate", "run_scan_bench_pi_plate",
             "run_scan_bench_foot", "run_scan_bench_washer", "run_printer_fit_gauge",
+            "run_module_plate",
         })
         {
             Assert.Contains(strExpected, aNames);

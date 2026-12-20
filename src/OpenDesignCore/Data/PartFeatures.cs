@@ -120,3 +120,32 @@ public sealed record PartFeatures
 
 /// <summary>A mounting hole centre in the features frame, mm (<see cref="PartsRegistry.OLoadMountingHoles"/>).</summary>
 public sealed record MountingHole(string Ref, double XMm, double YMm);
+
+/// <summary>
+/// A board's outline and holes as one OpenPartsCore entry states them in
+/// <c>attributes.pcb_outline</c>, read by <see cref="PartsRegistry.OLoadPcbOutline"/>.
+/// Millimetres, in the frame <see cref="PartsRegistry.StrPcbOutlineFrame"/>: origin
+/// at the outline's minimum corner, seen from the top, along the board file's
+/// axes. The outline is a bounding box; a board's arcs and tabs are not in it.
+/// </summary>
+public sealed record PcbOutline
+{
+    public required string PartId { get; init; }
+    public required double XMm { get; init; }
+    public required double YMm { get; init; }
+    public required IReadOnlyList<PcbHole> Holes { get; init; }
+    public required string Citation { get; init; }
+    public required string? Url { get; init; }
+    public required string? Retrieved { get; init; }
+    public required string? Note { get; init; }
+    /// <summary>SHA-256 of the registry file read, and the registry's HEAD, for provenance.</summary>
+    public required string FileSha256 { get; init; }
+    public required string RegistryCommit { get; init; }
+}
+
+/// <summary>
+/// One hole of a <see cref="PcbOutline"/>: its centre, its drill as the board
+/// file states it (not the finished hole, which plating narrows), and whether
+/// it is plated.
+/// </summary>
+public sealed record PcbHole(double XMm, double YMm, double DrillMm, bool Plated);

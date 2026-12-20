@@ -167,6 +167,41 @@ The reference tongue adds `reference²·T` above the plate and the reference win
 
 **If it starts failing:** the geometry composition or the volume measurement changed. If the 0.2 mm case is refused before it measures anything, the model's resolution floor moved below 0.2 mm for these inputs, and the case wants a finer pair, not a looser bound.
 
+### `ModulePlateVolumeTest` — voxel volume against exact geometry, at two resolutions
+
+**Source:** none needed; derived in the test from the model's parameters and the board's figures. `module-plate/0.1` is a plate with round posts standing on it and a round bore through each post and the plate, so it has an exact volume while no two posts touch and every post stands wholly on the plate; the test checks both from its inputs before using the sums. The model unions posts onto a box and cuts beams through them; the test adds the solids up and takes the bores off as cylinders, in doubles, and calls none of the model's derived figures (bore diameter, outer sizes, post centres):
+
+```
+R = post/2,  r = (screw + 2·clearance)/2,  n posts,  outline X by Y,  margin m
+
+V = (X+2m)·(Y+2m)·t + n·π·R²·h − n·π·r²·(t + h)
+A = 2·(X+2m)·(Y+2m) + 2·(X+Y+4m)·t + n·2π·(R·h + r·(t + h) − r²)
+```
+
+**Inputs:** stated test values, not a registry record, a screw or a printer's fit. The board: 30.00 by 20.00, holes at (3.00, 3.00) and (27.00, 3.00) with 3.20 drills and at (3.00, 17.00) with a 3.50 drill. The plate: 3.00 thick, margin 2.00, posts 8.00 across and 5.00 high, a 3.00 screw with 0.50 clearance, so the bore is 4.00, the wall 2.00 and the resolution floor 0.50 mm. Voxel 0.50 mm and 0.25 mm.
+
+**Expected:**
+
+| Part | Volume, mm³ | | Surface area, mm² | |
+| --- | --- | --- | --- | --- |
+| module plate | 2448 + 144π | 2900.389 | 1980 + 192π | 2583.186 |
+
+A test asserts the closed forms give exactly these figures, so the worked sums in the test's comments cannot part from the code unnoticed.
+
+**Tolerance and why:** `|V_voxel − V_exact| ≤ A · voxel_size`, the same one-voxel-band argument as `EnclosureVolumeTest`. The area is derived face by face in the test's comments: the underside less the bores, the top less the posts' footprints, the plate's edges, each post's wall and top ring, each bore's wall. A thin plate has much surface for its volume, so the bound is loose here: 1291.593 mm³ at 0.50 mm, 44.5 % of the volume. It is a ceiling, not a claim about PicoGK's accuracy.
+
+**Measured:** Windows x64, 2026-12-20. Both fields under-report.
+
+| Part | Error at 0.50 mm | of its bound | Error at 0.25 mm | of its bound | Error ratio |
+| --- | --- | --- | --- | --- | --- |
+| module plate | 8.236 mm³ (0.284 %) | 0.64 % | 10.593 mm³ (0.365 %) | 1.64 % | 0.78 |
+
+**Convergence:** both resolutions are asserted to sit inside their bound. The error at 0.25 mm is the larger of the two, so the ratio is below 1. It is reported and not asserted, for the reason `CameraMountVolumeTest` records. Which surface the finer field under-reports on is not measured here.
+
+**What this does not check:** where a post stands. A volume is the same wherever a post sits. Post places are measured in `ModulePlateTests`, which probes above the plate at each hole and at the board's empty corner and runs a pin of the screw's size through each bore, and which also runs the SparkFun BME280 record when OpenPartsCore is checked out.
+
+**If it starts failing:** the geometry composition or the volume measurement changed. If the 0.50 mm case is refused before it measures anything, the model's resolution floor moved below 0.50 mm for these inputs, and the case wants a finer pair, not a looser bound.
+
 ### `RetroactiveFixtureCheckTest` — the assembly check rejects the two mounts that failed on the bench
 
 **Source:** the bench, not arithmetic. camera-mount/0.1 would not accept the board: its slots met the JST connectors (2026-09-25). camera-mount/0.2 held the board but the USB-C port could not be plugged in (2026-09-26). The part is OpenPartsCore's `features` for `boards/lilygo-t-camera-plus-s3` at V1.0-V1.1, read from LILYGO's STEP (model sha256 `9f8e6d6c...82ab9`). The answer, "rejected, for these features", was given by the physical parts before this check existed.

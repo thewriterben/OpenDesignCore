@@ -783,6 +783,85 @@ if (args is ["run-sensor-node-enclosure", ..])
     }
 }
 
+if (args is ["run-module-plate", ..])
+{
+    Dictionary<string, string> oOpts = [];
+    for (int i = 1; i < args.Length - 1; i += 2)
+    {
+        if (!args[i].StartsWith("--", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
+            return 2;
+        }
+        oOpts[args[i][2..]] = args[i + 1];
+    }
+    if (!oOpts.TryGetValue("part", out string? strPlatePart))
+    {
+        Console.Error.WriteLine("--part is required: the registry id of the board, such as electronic/<name>.");
+        return 2;
+    }
+    // Every figure is required: the board comes from the registry, the rest is
+    // the caller's choice or the printer's, and none takes a default (ADR-0028).
+    string[] aPlateFlags =
+    [
+        "voxel-mm", "plate-thickness-mm", "margin-mm", "post-height-mm",
+        "post-diameter-mm", "screw-diameter-mm", "hole-clearance-mm",
+    ];
+    Dictionary<string, float> oPlateMm = [];
+    foreach (string strFlag in aPlateFlags)
+    {
+        if (!oOpts.TryGetValue(strFlag, out string? strValue)
+            || !float.TryParse(strValue, System.Globalization.CultureInfo.InvariantCulture, out float fValue))
+        {
+            Console.Error.WriteLine(
+                $"--{strFlag} is required and takes no default"
+                + (strFlag == "voxel-mm" ? ": voxel size is an explicit input to every model run (ADR-0003)." : " (ADR-0028)."));
+            return 2;
+        }
+        oPlateMm[strFlag] = fValue;
+    }
+    List<string> aPlateErrors = [];
+    PcbOutline? oPlateBoard = PartsRegistry.OLoadPcbOutline(
+        oOpts.GetValueOrDefault("parts", PartsRegistry.StrResolveDir(Environment.CurrentDirectory)),
+        strPlatePart, aPlateErrors);
+    if (oPlateBoard is null)
+    {
+        foreach (string s in aPlateErrors)
+            Console.Error.WriteLine(s);
+        return 1;
+    }
+
+    try
+    {
+        ScanBenchRunResult oPlate = ModulePlateRun.Execute(
+            new ModulePlateParams
+            {
+                Board = oPlateBoard,
+                PlateThicknessMm = oPlateMm["plate-thickness-mm"],
+                MarginMm = oPlateMm["margin-mm"],
+                PostHeightMm = oPlateMm["post-height-mm"],
+                PostDiameterMm = oPlateMm["post-diameter-mm"],
+                ScrewDiameterMm = oPlateMm["screw-diameter-mm"],
+                HoleClearanceMm = oPlateMm["hole-clearance-mm"],
+            },
+            oPlateMm["voxel-mm"],
+            oOpts.GetValueOrDefault("artifacts", "artifacts"),
+            oOpts.GetValueOrDefault("ledger", "ledger.db"),
+            StrGitCommit());
+        Console.WriteLine($"PASS  {ModulePlateModel.StrModelId} (voxel {oPlateMm["voxel-mm"]:F4} mm) for {oPlateBoard.PartId}");
+        Console.WriteLine(
+            $"  run {oPlate.RunId}  {oPlate.Geometry.BBoxXMm:F2} x {oPlate.Geometry.BBoxYMm:F2} x "
+            + $"{oPlate.Geometry.BBoxZMm:F2} mm  {oPlateBoard.Holes.Count} posts  sha256:{oPlate.ArtifactSha256}");
+        Console.WriteLine($"            {oPlate.ArtifactPath}");
+        return 0;
+    }
+    catch (Exception e) when (e is ResolutionFloorException or GeometryValidationException or ArgumentException)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 1;
+    }
+}
+
 if (args is ["compensate", ..])
 {
     Dictionary<string, string> oOpts = [];
@@ -1110,6 +1189,10 @@ Console.WriteLine("                                                             
 Console.WriteLine("                                 [--clearance-mm <v>] [--wall-mm <v>] [--split <0..1>] [--scale <f>]");
 Console.WriteLine("       OpenDesignCore run-calibration-block --instrument-accuracy-mm <v>");
 Console.WriteLine("                                            [--x-mm <v>] [--y-mm <v>] [--z-mm <v>] [--voxel-mm <v>]");
+Console.WriteLine("       OpenDesignCore run-module-plate --part <registry id> --voxel-mm <v> --plate-thickness-mm <v>");
+Console.WriteLine("                                       --margin-mm <v> --post-height-mm <v> --post-diameter-mm <v>");
+Console.WriteLine("                                       --screw-diameter-mm <v> --hole-clearance-mm <v>");
+Console.WriteLine("                                       [--parts <dir>] [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("       OpenDesignCore compare --design <stl> --units <u> --voxel-mm <v>");
 Console.WriteLine("                              (--scan <stl> | --measured <X>x<Y>x<Zlow>x<Zhigh> --material <m>)");
 Console.WriteLine("                              (each measured dimension takes 1..n comma-separated readings)");

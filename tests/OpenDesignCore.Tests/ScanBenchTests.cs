@@ -132,6 +132,7 @@ public sealed class ScanBenchTests(ITestOutputHelper oOutput) : IDisposable
     [InlineData(typeof(ScanBenchPiPlateParams))]
     [InlineData(typeof(ScanBenchFootParams))]
     [InlineData(typeof(ScanBenchWasherParams))]
+    [InlineData(typeof(ModulePlateParams))]
     public void NoParamsRecordKeepsADefaultSet(Type oType)
     {
         // Any static member handing back a filled-in set is a camera, a board

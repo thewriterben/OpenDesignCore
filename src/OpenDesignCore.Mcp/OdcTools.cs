@@ -162,6 +162,25 @@ public sealed class OdcTools
             resolution_floor = "min(2 * clearance_step_mm, smallest feature / 8)",
             run_tool = (string?)"run_printer_fit_gauge",
         },
+        new
+        {
+            id = ModulePlateModel.StrModelId,
+            summary = "Module plate: a flat plate with one post under each mounting hole a "
+                + "board's registry record lists (attributes.pcb_outline), and a bore through "
+                + "each post and the plate; the screw goes in from above and a nut under the "
+                + "plate holds it. The board's outline and holes come from the registry; every "
+                + "other figure is the caller's and none has a default. The plate is the "
+                + "outline's bounding box plus a margin; component heights and the nut are not "
+                + "checked.",
+            parameters = new[]
+            {
+                "part_id", "plate_thickness_mm", "margin_mm", "post_height_mm", "post_diameter_mm",
+                "screw_diameter_mm", "hole_clearance_mm", "voxel_mm",
+            },
+            resolution_floor = "min(hole_clearance_mm, min(plate_thickness_mm, post_height_mm, "
+                + "post wall) / 2, bore diameter / 8)",
+            run_tool = (string?)"run_module_plate",
+        },
         // The two below have no run tool on this surface. They were missing from
         // this list entirely — calibration-block since it shipped — which is the
         // worse failure of the two available: a model absent from the catalogue
@@ -739,8 +758,52 @@ public sealed class OdcTools
         });
     }
 
+    [McpServerTool(Name = "run_module_plate")]
+    [Description("Run the module plate model (ADR-0028): a flat plate with one post under each mounting hole a board's parts registry record lists, and a bore through each post and the plate for a screw put in from above and held by a nut under the plate. The board's outline and holes are read from the server's own parts registry, never from a path the caller names; a board whose record has no attributes.pcb_outline is refused. Every other figure is required and none has a default. Deterministic: writes a content-addressed STL, a provenance sidecar recording the board's figures, the registry file's SHA-256 and the registry's commit, and a ledger row.")]
+    public static string RunModulePlate(
+        [Description("Registry id of the board, namespace/name, e.g. electronic/<name>. Its record must carry attributes.pcb_outline cited to an Eagle .brd file.")] string partId,
+        [Description("Thickness of the plate, mm.")] double plateThicknessMm,
+        [Description("Plate beyond the board's outline on each side, mm. 0 gives a plate the board's size.")] double marginMm,
+        [Description("Height of each post above the plate, mm: the gap under the board. The registry states no component height, so this is the caller's figure.")] double postHeightMm,
+        [Description("Outside diameter of each post, mm. Must be wider than the bore and than every hole's drill.")] double postDiameterMm,
+        [Description("Nominal diameter of the screws, mm. M2.5 is 2.5. Refused when wider than a hole's drill.")] double screwDiameterMm,
+        [Description("Gap between each screw and its bore's wall, mm per side. From a fit record for this printer and material. Required; no default.")] double holeClearanceMm,
+        [Description("Voxel size in mm. Required; no default. Refused when coarser than the model's resolution floor (see list_models).")] double voxelMm)
+    {
+        McpGuard.CheckVoxelSize((float)voxelMm);
+
+        // The registry is the server's, not the caller's: the sibling registry
+        // lies outside the root, so a path guard would refuse the one registry
+        // that has outlines, and a caller-named path is a wider surface (ADR-0028).
+        List<string> aErrors = [];
+        PcbOutline oBoard = PartsRegistry.OLoadPcbOutline(StrPartsDir, partId, aErrors)
+            ?? throw new McpGuardException(string.Join(" ", aErrors));
+
+        return StrScanBenchRun(() =>
+        {
+            ModulePlateParams oParams = new()
+            {
+                Board = oBoard,
+                PlateThicknessMm = (float)plateThicknessMm,
+                MarginMm = (float)marginMm,
+                PostHeightMm = (float)postHeightMm,
+                PostDiameterMm = (float)postDiameterMm,
+                ScrewDiameterMm = (float)screwDiameterMm,
+                HoleClearanceMm = (float)holeClearanceMm,
+            };
+            McpGuard.CheckVolume(
+                ModulePlateModel.FOuterXMm(oParams),
+                ModulePlateModel.FOuterYMm(oParams),
+                ModulePlateModel.FOuterZMm(oParams),
+                (float)voxelMm);
+            return ModulePlateRun.Execute(
+                oParams, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+        });
+    }
+
     /// <summary>
-    /// What the four scan bench tools share. A model's own refusal says which
+    /// What the four scan bench tools and the module plate share, all five
+    /// returning a <see cref="ScanBenchRunResult"/>. A model's own refusal says which
     /// figure is wrong and why, and only McpGuardException's message reaches
     /// the caller, so the refusal is carried across in one.
     /// </summary>
