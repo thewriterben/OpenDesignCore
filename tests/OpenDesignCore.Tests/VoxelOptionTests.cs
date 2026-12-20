@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -196,24 +195,5 @@ public sealed class VoxelOptionTests : IDisposable
     };
 
     private static (int nExit, string strOut, string strError) Run(params string[] aArgs)
-    {
-        MethodInfo oEntry = typeof(VoxelOption).Assembly.EntryPoint
-            ?? throw new InvalidOperationException("The OpenDesignCore assembly has no entry point.");
-        TextWriter oSavedOut = Console.Out;
-        TextWriter oSavedError = Console.Error;
-        using StringWriter oOut = new();
-        using StringWriter oError = new();
-        Console.SetOut(oOut);
-        Console.SetError(oError);
-        try
-        {
-            object? oExit = oEntry.Invoke(null, new object[] { aArgs });
-            return ((int)oExit!, oOut.ToString(), oError.ToString());
-        }
-        finally
-        {
-            Console.SetOut(oSavedOut);
-            Console.SetError(oSavedError);
-        }
-    }
+        => CommandLineRunner.Run(aArgs);
 }
