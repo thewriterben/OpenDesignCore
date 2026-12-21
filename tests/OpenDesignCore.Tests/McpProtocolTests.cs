@@ -41,7 +41,8 @@ public sealed class McpProtocolTests : IDisposable
         ServiceCollection oServices = new();
         IMcpServerBuilder oBuilder = oServices.AddMcpServer()
             .WithStreamServerTransport(oServerIn, oServerOut)
-            .WithTools<OdcTools>();
+            .WithTools<OdcTools>()
+            .WithDeclaredArgumentNamesOnly();
         if (bVerify) oBuilder.WithTools<OdcVerifyTools>();
         ServiceProvider oProvider = oServices.BuildServiceProvider();
         McpServer oServer = oProvider.GetRequiredService<McpServer>();

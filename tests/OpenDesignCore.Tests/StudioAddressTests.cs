@@ -13,8 +13,9 @@ namespace OpenDesignCore.Tests;
 /// text; if it can name the address, that text can.
 ///
 /// Two loopback stubs stand in for the studio: one the operator configured, one
-/// a caller names. The test is the pair: the configured one is reached and the
-/// named one is not.
+/// a caller names. The test is the pair: a call that names an address is refused
+/// and reaches neither (ADR-0029), and the same call without it reaches the
+/// configured one.
 /// </summary>
 [Collection(ProcessEnvironmentCollection.StrName)]
 public sealed class StudioAddressTests : IDisposable
@@ -55,7 +56,7 @@ public sealed class StudioAddressTests : IDisposable
     }
 
     [Fact]
-    public async Task AnAddressNamedByTheCallerReceivesNothing_TheConfiguredOneIsUsed()
+    public async Task AnAddressNamedByTheCallerIsRefusedByName_AndTheSameCallWithoutItGoesToTheConfiguredOne()
     {
         long nRunId = NSeedRun();
         using StudioHandoffTests.StudioStub oConfigured = new(
@@ -68,16 +69,54 @@ public sealed class StudioAddressTests : IDisposable
 
         (McpClient oClient, Task oServerTask, CancellationTokenSource oCts) =
             await McpProtocolTests.OConnectAsync(bVerify: false);
-        CallToolResult oResult;
         try
         {
-            oResult = await oClient.CallToolAsync("handoff_to_studio", new Dictionary<string, object?>
+            // The call that names an address. Since ADR-0029 an argument the
+            // tool does not declare is refused before the tool runs, so this
+            // one is refused by name. Until then (ADR-0025, measured on
+            // ModelContextProtocol [2.2.0]) the SDK dropped it and the call
+            // went on to the configured studio as if the caller had not asked.
+            CallToolResult oRefused = await oClient.CallToolAsync("handoff_to_studio", new Dictionary<string, object?>
             {
                 ["runId"] = nRunId,
                 ["stageDir"] = "stage",
                 ["studioUrl"] = oNamed.StrUrl,
                 ["gcodeFilename"] = "part.gcode",
             });
+            string strRefused = string.Join("\n", oRefused.Content.OfType<TextContentBlock>().Select(c => c.Text));
+
+            Assert.True(oRefused.IsError, "A handoff that named an address was not refused:\n" + strRefused);
+            Assert.Contains(
+                "handoff_to_studio has no argument \"studioUrl\". Its arguments are: runId, stageDir, gcodeFilename.",
+                strRefused);
+            // The whole point: the address the caller named was never contacted.
+            Assert.True(oNamed.ARequests.Count == 0,
+                "The caller-named address was contacted.\n" + strRefused + "\n\n" + oNamed.StrDiagnose());
+            // And a caller told no is not then served anyway.
+            Assert.True(oConfigured.ARequests.Count == 0,
+                "A refused handoff reached the configured studio.\n" + oConfigured.StrDiagnose());
+            Assert.False(Directory.Exists(Path.Combine(_strRoot, "stage")), "A refused handoff staged files.");
+
+            // The same call without the address: the operator's studio, and
+            // the result says which address that was.
+            CallToolResult oResult = await oClient.CallToolAsync("handoff_to_studio", new Dictionary<string, object?>
+            {
+                ["runId"] = nRunId,
+                ["stageDir"] = "stage",
+                ["gcodeFilename"] = "part.gcode",
+            });
+            string strText = string.Join("\n", oResult.Content.OfType<TextContentBlock>().Select(c => c.Text));
+
+            Assert.False(oResult.IsError == true, "The handoff without an address was refused:\n" + strText);
+            List<string> aSeen = oConfigured.ARequests;
+            Assert.True(aSeen.Any(s => s.StartsWith("GET /api/state", StringComparison.Ordinal)),
+                "The configured studio was not asked for its state.\n" + oConfigured.StrDiagnose());
+            Assert.True(aSeen.Any(s => s.StartsWith("POST /api/propose", StringComparison.Ordinal)),
+                "The configured studio received no proposal.\n" + oConfigured.StrDiagnose());
+            Assert.Contains("configured01", strText);
+            Assert.Contains($"\"studio_url\":\"{oConfigured.StrUrl}\"", strText);
+            Assert.True(oNamed.ARequests.Count == 0,
+                "The caller-named address was contacted.\n" + oNamed.StrDiagnose());
         }
         finally
         {
@@ -85,28 +124,6 @@ public sealed class StudioAddressTests : IDisposable
             oCts.Cancel();
             try { await oServerTask; } catch (OperationCanceledException) { }
         }
-
-        string strText = string.Join("\n", oResult.Content.OfType<TextContentBlock>().Select(c => c.Text));
-
-        // The whole point: the address the caller named was never contacted.
-        Assert.True(oNamed.ARequests.Count == 0,
-            "The caller-named address was contacted.\n" + strText + "\n\n" + oNamed.StrDiagnose());
-
-        // Measured, ModelContextProtocol [2.2.0], 2026-12-09: an argument the
-        // tool does not declare is dropped before binding. The tool never sees
-        // `studioUrl`, so it cannot refuse it by name; the call proceeds to the
-        // operator's studio, and the result says which address that was. If a
-        // later SDK refuses unknown arguments instead, this assertion is the one
-        // that tells you, and either outcome keeps the named address unreached.
-        Assert.False(oResult.IsError == true, "Expected the SDK to drop the unknown argument:\n" + strText);
-
-        List<string> aSeen = oConfigured.ARequests;
-        Assert.True(aSeen.Any(s => s.StartsWith("GET /api/state", StringComparison.Ordinal)),
-            "The configured studio was not asked for its state.\n" + oConfigured.StrDiagnose());
-        Assert.True(aSeen.Any(s => s.StartsWith("POST /api/propose", StringComparison.Ordinal)),
-            "The configured studio received no proposal.\n" + oConfigured.StrDiagnose());
-        Assert.Contains("configured01", strText);
-        Assert.Contains($"\"studio_url\":\"{oConfigured.StrUrl}\"", strText);
     }
 
     [Fact]

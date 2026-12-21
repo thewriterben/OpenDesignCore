@@ -36,7 +36,7 @@ public sealed class OdcTools
     internal static string StrJson(object oValue) => JsonSerializer.Serialize(oValue, s_oJson);
 
     [McpServerTool(Name = "list_models")]
-    [Description("List the geometry models this engine has, with their parameters and resolution-floor rule. `run_tool` names the tool that runs each one, or is null for models this server cannot run — those are CLI-only and are listed anyway so their absence is visible rather than silent.")]
+    [Description("List the geometry models this engine has, with their parameters and resolution-floor rule. `run_tool` names the tool that runs each one, or is null for models this server cannot run — those are CLI-only and are listed anyway so their absence is visible rather than silent. `parameters` are the names a run records in its provenance, not argument names: a tool's arguments are the names in that tool's own input schema, and a call that uses any other name is refused.")]
     public static string ListModels() => StrJson(new[]
     {
         new

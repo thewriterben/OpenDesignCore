@@ -40,7 +40,8 @@ if (strLogNote is not null)
 IMcpServerBuilder mcp = builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
-    .WithTools<OdcTools>();
+    .WithTools<OdcTools>()
+    .WithDeclaredArgumentNamesOnly();
 
 // verify_artifact (ADR-0018) exists only when the operator has pinned its
 // tolerances and Blender is present. Not offered is an honest absence; a tool
