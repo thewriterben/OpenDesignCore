@@ -216,7 +216,14 @@ internal sealed class CommandOptions
         if (NameSpelling.StrSameNameOrNull(strName, aDeclared) is string strSame)
             strHint = $" (did you mean --{strSame}?)";
         else if (nEquals > 0 && aDeclared.Contains(strName[..nEquals], StringComparer.Ordinal))
-            strHint = $" (write --{strName[..nEquals]} and its value as two words, without =)";
+        {
+            // A flag has no value to write as a second word: that advice would
+            // send the caller to a second refusal ("--offline takes no value").
+            bool bFlag = (s_oCommands[strCommand].AFlags ?? []).Contains(strName[..nEquals], StringComparer.Ordinal);
+            strHint = bFlag
+                ? $" (--{strName[..nEquals]} takes no value: write it alone)"
+                : $" (write --{strName[..nEquals]} and its value as two words, without =)";
+        }
 
         return $"{strCommand} has no option {NameSpelling.StrShown(strWord)}{strHint}. "
             + $"Its options are: {string.Join(", ", aDeclared.Select(strDeclared => "--" + strDeclared))}. "

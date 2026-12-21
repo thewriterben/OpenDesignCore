@@ -167,6 +167,22 @@ public sealed partial class CommandOptionsTests : IDisposable
     }
 
     /// <summary>
+    /// A flag has no value to write as a second word, so the two-word advice
+    /// would send the caller to a second refusal.
+    /// </summary>
+    [Fact]
+    public void AFlagJoinedToAValueByAnEqualsSign_IsRefused_AndToldTheFlagTakesNoValue()
+    {
+        (bool bRead, _, string strError) = Read("handoff", "--run", "1", "--stage", "s", "--offline=true");
+
+        Assert.False(bRead);
+        Assert.StartsWith(
+            "handoff has no option \"--offline=true\" (--offline takes no value: write it alone). "
+            + "Its options are: ",
+            strError);
+    }
+
+    /// <summary>
     /// A word from the caller is shown as a JSON string and cut at
     /// <see cref="NameSpelling.NMaxShownLength"/>, so that a line break in it
     /// cannot start a second line and a very long one cannot fill the screen.
@@ -411,7 +427,9 @@ public sealed partial class CommandOptionsTests : IDisposable
     /// <remarks>
     /// It shows that the name stands in the command's block as a whole string
     /// (<c>--voxel-mm</c> is read inside <see cref="VoxelOption"/>, so there it
-    /// looks for the call). It does not show that the value reaches the model.
+    /// looks for the call). It does not show that the value reaches the model,
+    /// nor that every path through the block reads the name: <c>compare</c>
+    /// declares the options of both its forms, and each form reads its own.
     /// </remarks>
     [Fact]
     public void EveryDeclaredOption_IsReadByItsCommand_AndNothingElseIs()
@@ -487,6 +505,22 @@ public sealed partial class CommandOptionsTests : IDisposable
 
         Assert.True(nExit == 1, $"exit {nExit}, stderr: {strError}");
         Assert.Contains("Scan file not found", strError);
+    }
+
+    /// <summary>
+    /// `--scale` given for photogrammetry is refused before the reference is
+    /// read, so a line with both faults is answered with the `--scale` one.
+    /// </summary>
+    [Fact]
+    public void RunCradle_WithAScaleForPhotogrammetry_RefusesTheScaleBeforeItReadsTheReference()
+    {
+        (int nExit, _, string strError) = CommandLineRunner.Run(
+            [.. ACradleWithNoScan("photogrammetry"), "--scale", "2", "--scale-ref", "nonsense", "--scale-ref-span", "5"]);
+
+        Assert.True(nExit == 2, $"exit {nExit}, stderr: {strError}");
+        Assert.Contains("--scale is refused for photogrammetry", strError);
+        Assert.DoesNotContain("A scale reference is written", strError);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_strTempDir));
     }
 
     private string[] ACradleWithNoScan(string strOrigin) =>
