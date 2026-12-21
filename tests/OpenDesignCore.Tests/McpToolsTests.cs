@@ -330,6 +330,66 @@ public sealed class McpToolsTests : IDisposable
     }
 
     /// <summary>
+    /// A 100 mm cube at 0.05 mm with 0.4 mm clearance and the default 2.4 mm
+    /// wall spans 105.6 x 105.6 x 103.2 mm, about 9.2e9 voxels. Until
+    /// 2026-12-21 the voxel size passed and the build started; now the count
+    /// is refused after the import and before any voxel work.
+    /// </summary>
+    [Fact]
+    public void RunCradle_RefusesAScanPastTheVoxelBudget_AndRecordsNoRun()
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+        WriteAsciiCubeStl(Path.Combine(_strTempDir, "big.stl"), 100.0);
+
+        McpGuardException oEx = Assert.Throws<McpGuardException>(
+            () => OdcTools.RunCradle(
+                "big.stl", units: "mm", voxelMm: 0.05, clearanceMm: 0.4, scanOrigin: "metrology-scan"));
+
+        Assert.Contains("over the MCP budget", oEx.Message);
+        Assert.Contains("100.0 x 100.0 x 100.0 mm", oEx.Message);
+        Assert.Contains("105.6 x 105.6 x 103.2 mm", oEx.Message);
+        Assert.Contains("nothing was built and no run was recorded", oEx.Message);
+        Assert.False(File.Exists(Path.Combine(_strTempDir, "ledger.db")), "A refused run_cradle opened the ledger.");
+
+        // The scan is the only file in the store, and the refusal names it.
+        string strStored = Assert.Single(
+            Directory.GetFiles(Path.Combine(_strTempDir, "artifacts"), "*", SearchOption.AllDirectories));
+        Assert.Contains(Path.GetFileNameWithoutExtension(strStored), oEx.Message);
+    }
+
+    /// <summary>An axis-aligned cube from the origin, as ASCII STL, edge in mm.</summary>
+    private static void WriteAsciiCubeStl(string strPath, double fEdgeMm)
+    {
+        string S(double f) => f.ToString("R", CultureInfo.InvariantCulture);
+        double e = fEdgeMm;
+        double[][] aCorner =
+        [
+            [0, 0, 0], [e, 0, 0], [e, e, 0], [0, e, 0],
+            [0, 0, e], [e, 0, e], [e, e, e], [0, e, e],
+        ];
+        // Two outward-wound triangles per face.
+        int[][] aTri =
+        [
+            [0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7],
+            [0, 1, 5], [0, 5, 4], [2, 3, 7], [2, 7, 6],
+            [1, 2, 6], [1, 6, 5], [3, 0, 4], [3, 4, 7],
+        ];
+        System.Text.StringBuilder oSb = new();
+        oSb.AppendLine("solid cube");
+        foreach (int[] aT in aTri)
+        {
+            oSb.AppendLine("  facet normal 0 0 0");
+            oSb.AppendLine("    outer loop");
+            foreach (int i in aT)
+                oSb.AppendLine($"      vertex {S(aCorner[i][0])} {S(aCorner[i][1])} {S(aCorner[i][2])}");
+            oSb.AppendLine("    endloop");
+            oSb.AppendLine("  endfacet");
+        }
+        oSb.AppendLine("endsolid cube");
+        File.WriteAllText(strPath, oSb.ToString());
+    }
+
+    /// <summary>
     /// Calls <c>run_webcam_stand</c> with the stated test values of
     /// <see cref="WebcamStandTests.OTestValues"/>, each overridable.
     /// </summary>
@@ -988,6 +1048,31 @@ public sealed class McpToolsTests : IDisposable
         McpGuardException oEx = Assert.Throws<McpGuardException>(
             () => McpGuard.CheckVolume(200, 200, 200, 0.05f));
         Assert.Contains("over the MCP budget", oEx.Message);
+    }
+
+    [Fact]
+    public void VolumeBudget_ReasonReadsTheSameInEveryCulture()
+    {
+        // run_cradle passes this reason on whole, so a comma-decimal culture
+        // must not turn "6.40E+010" into "6,40E+010". The executables run in
+        // invariant globalization, and so does a CI step, where a named culture
+        // such as de-DE cannot be made; a copy of the invariant culture with a
+        // comma separator stands in for one and needs no ICU.
+        CultureInfo oBefore = CultureInfo.CurrentCulture;
+        CultureInfo oComma = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        oComma.NumberFormat.NumberDecimalSeparator = ",";
+        try
+        {
+            CultureInfo.CurrentCulture = oComma;
+            McpGuardException oEx = Assert.Throws<McpGuardException>(
+                () => McpGuard.CheckVolume(200, 200, 200, 0.05f));
+            Assert.Contains("~6.40E+010 voxels", oEx.Message);
+            Assert.Contains("budget of 2.00E+009.", oEx.Message);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = oBefore;
+        }
     }
 
     [Fact]

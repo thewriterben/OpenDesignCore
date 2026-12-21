@@ -397,6 +397,92 @@ public sealed class CradleRunTests : IDisposable
         Assert.Throws<ResolutionFloorException>(() => OExecute(strScan, fVoxelMm: 0.5f));
     }
 
+    /// <summary>
+    /// The check the MCP server passes (ADR-0009) is given the imported scan,
+    /// and a refusal from it ends the run before the build: no cradle in the
+    /// store, no ledger row. The voxel size, 0.5 mm, is above this cradle's
+    /// 0.4 mm resolution floor, so had the build begun before the check, it
+    /// would have refused first with a <see cref="ResolutionFloorException"/>.
+    /// </summary>
+    [Fact]
+    public void ScanCheck_IsGivenTheImportedScan_AndItsRefusalStopsTheRunBeforeTheBuild()
+    {
+        string strScan = StrMakeScanStl();
+        ScanImportResult? oSeen = null;
+
+        InvalidOperationException oEx = Assert.Throws<InvalidOperationException>(() => CradleRun.Execute(
+            strScan, Mesh.EStlUnit.MM, 1.0f, EScanOrigin.MetrologyScan, null,
+            0.5f, 0.4f, 2.4f, 0.45f,
+            StrArtifactsDir, StrLedgerPath, "test-commit",
+            oCheckScan: oScan =>
+            {
+                oSeen = oScan;
+                throw new InvalidOperationException("refused by the check");
+            }));
+
+        Assert.Equal("refused by the check", oEx.Message);
+        Assert.NotNull(oSeen);
+        // The 8 mm sphere, meshed at 0.4 mm: about 16 mm across on every axis.
+        Assert.InRange(oSeen.SizeMm.X, 15.0f, 17.0f);
+        Assert.InRange(oSeen.SizeMm.Z, 15.0f, 17.0f);
+        Assert.False(File.Exists(StrLedgerPath), "A refused run opened the ledger.");
+        string strStored = Assert.Single(Directory.GetFiles(StrArtifactsDir, "*", SearchOption.AllDirectories));
+        Assert.Equal(oSeen.ScanSha256, Path.GetFileNameWithoutExtension(strStored));
+    }
+
+    /// <summary>
+    /// The command line is the uncapped route (ADR-0009): its one call of the
+    /// cradle run passes no scan check. Read from the source, as
+    /// CommandOptionsTests reads it, because a run past the budget is not one
+    /// a test can afford to make.
+    /// </summary>
+    [Fact]
+    public void CommandLine_PassesNoScanCheck()
+    {
+        string strProgram = File.ReadAllText(
+            Path.Combine(TestRegistry.StrRepoRoot(), "src", "OpenDesignCore", "Program.cs"));
+        const string StrCall = "CradleRun.Execute(";
+        int nAt = strProgram.IndexOf(StrCall, StringComparison.Ordinal);
+        Assert.True(nAt >= 0, "Program.cs no longer calls CradleRun.Execute.");
+        Assert.Equal(-1, strProgram.IndexOf(StrCall, nAt + StrCall.Length, StringComparison.Ordinal));
+
+        int nEnd = strProgram.IndexOf(");", nAt, StringComparison.Ordinal);
+        Assert.DoesNotContain("oCheckScan", strProgram[nAt..nEnd]);
+        Assert.Contains("strCommit:", strProgram[nAt..nEnd]);
+    }
+
+    /// <summary>
+    /// The box the MCP server counts voxels over holds every field the build
+    /// makes, and is no larger than they are by more than a voxel or two.
+    /// Measured on the fields themselves, not on the formula's own reasoning:
+    /// the clearance cavity, which runs the scan's full height, and the block.
+    /// </summary>
+    [Fact]
+    public void BuildExtent_HoldsTheCavityAndTheBlock()
+    {
+        const float fVoxel = 0.4f, fClearance = 0.4f, fWall = 2.4f;
+        string strScan = StrMakeScanStl();
+        using OdcLibrary oLib = new(fVoxel);
+        ScanImportResult oScan = ScanImport.OImport(
+            oLib, strScan, Mesh.EStlUnit.MM, 1.0f, EScanOrigin.MetrologyScan, null, StrArtifactsDir);
+
+        BBox3 oCavity = new Voxels(oScan.Mesh).voxOffset(fClearance).oCalculateBoundingBox();
+        BBox3 oBlock = CradleModel.VoxBuild(
+            oLib, oScan.Mesh, new CradleParams { ClearanceMm = fClearance, WallMm = fWall, SplitFraction = 0.45f },
+            fVoxel).oCalculateBoundingBox();
+        System.Numerics.Vector3 vecUnion =
+            System.Numerics.Vector3.Max(oCavity.vecMax, oBlock.vecMax)
+            - System.Numerics.Vector3.Min(oCavity.vecMin, oBlock.vecMin);
+
+        System.Numerics.Vector3 vecExtent = CradleModel.VecBuildExtentMm(oScan.SizeMm, fClearance, fWall);
+
+        // The cavity is the taller field: the block stops at the split.
+        Assert.True(oCavity.vecMax.Z > oBlock.vecMax.Z + 5, "The cavity should rise above the block.");
+        Assert.InRange(vecUnion.X, vecExtent.X - 2 * fVoxel, vecExtent.X + fVoxel);
+        Assert.InRange(vecUnion.Y, vecExtent.Y - 2 * fVoxel, vecExtent.Y + fVoxel);
+        Assert.InRange(vecUnion.Z, vecExtent.Z - 2 * fVoxel, vecExtent.Z + fVoxel);
+    }
+
     [Fact]
     public void MissingFile_FailsAtImportBoundary()
     {
