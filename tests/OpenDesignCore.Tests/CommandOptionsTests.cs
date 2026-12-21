@@ -430,6 +430,8 @@ public sealed partial class CommandOptionsTests : IDisposable
     /// looks for the call). It does not show that the value reaches the model,
     /// nor that every path through the block reads the name: <c>compare</c>
     /// declares the options of both its forms, and each form reads its own.
+    /// The three such cases a review found are refused by the command and
+    /// tested below; ADR-0030 lists the ones that are not.
     /// </remarks>
     [Fact]
     public void EveryDeclaredOption_IsReadByItsCommand_AndNothingElseIs()
@@ -475,6 +477,7 @@ public sealed partial class CommandOptionsTests : IDisposable
     [InlineData("photogrammetry", "abc:block", "5", "'abc' is not a length in mm.")]
     [InlineData("metrology-scan", "10: ", null, "its description is empty")]
     [InlineData("photogrammetry", null, null, "Photogrammetry is scale-free by construction")]
+    [InlineData("photogrammetry", null, "5", "Photogrammetry is scale-free by construction")]
     [InlineData("photogrammetry", "10:gauge block", null, "must also say what it spans")]
     [InlineData("cad-export", "10:gauge block", "5", "A measured span is only meaningful for photogrammetry")]
     [InlineData("cad-export", "10:gauge block", null, "A CAD export's units are authoritative")]
@@ -522,6 +525,102 @@ public sealed partial class CommandOptionsTests : IDisposable
         Assert.DoesNotContain("A scale reference is written", strError);
         Assert.Empty(Directory.EnumerateFileSystemEntries(_strTempDir));
     }
+
+    /// <summary>
+    /// `compare` is two forms under one name, and an option of the other form
+    /// is refused. Until 2026-12-21 each of these was accepted and the report
+    /// was the same with the option as without it (measured on the build
+    /// before the change, with a real design file). The design file named
+    /// here does not exist and no refusal says so: each is made before the
+    /// run looks for it.
+    /// </summary>
+    [Theory]
+    [InlineData("measured", "--scan-origin", "metrology-scan", "--scan-origin is given with --measured, which does not use it")]
+    [InlineData("measured", "--scale-ref", "10:gauge block", "--scale-ref is given with --measured, which does not use it")]
+    [InlineData("measured", "--scale-ref-span", "5", "--scale-ref-span is given with --measured, which does not use it")]
+    [InlineData("scan", "--nominal-step-z-mm", "4", "--nominal-step-z-mm is given with --scan, which does not use it")]
+    public void Compare_RefusesAnOptionOfItsOtherForm(string strForm, string strOption, string strValue, string strExpected)
+    {
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(
+            [.. ACompareWithNoDesign(strForm), strOption, strValue]);
+
+        Assert.True(nExit == 2, $"exit {nExit}, stderr: {strError}");
+        Assert.StartsWith(strExpected, strError);
+        Assert.Contains("Nothing was run: an option the command would not use is refused, not ignored.", strError);
+        Assert.Equal("", strOut);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_strTempDir));
+    }
+
+    /// <summary>
+    /// The span is carried by the reference, so a span with no reference went
+    /// nowhere: until 2026-12-21 the cradle and the report were the same with
+    /// it as without it (measured). Both commands that read a scan refuse it.
+    /// </summary>
+    [Theory]
+    [InlineData("run-cradle", "metrology-scan")]
+    [InlineData("run-cradle", "cad-export")]
+    [InlineData("compare", "metrology-scan")]
+    [InlineData("compare", "cad-export")]
+    public void ASpanWithNoReference_IsRefused(string strCommand, string strOrigin)
+    {
+        string[] aLine = strCommand == "run-cradle" ? ACradleWithNoScan(strOrigin) : ACompareWithNoDesign("scan", strOrigin);
+
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run([.. aLine, "--scale-ref-span", "5"]);
+
+        Assert.True(nExit == 2, $"exit {nExit}, stderr: {strError}");
+        Assert.StartsWith("--scale-ref-span is given without --scale-ref, so it would not be used", strError);
+        Assert.Equal("", strOut);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_strTempDir));
+    }
+
+    /// <summary>
+    /// Photogrammetry with no reference has an older and more exact refusal,
+    /// and a span beside it does not change the answer: the span is asked
+    /// about after the scale reference's own check. The same case for
+    /// <c>run-cradle</c> is a line of the theory further down.
+    /// </summary>
+    [Fact]
+    public void Compare_PhotogrammetryWithASpanAndNoReference_KeepsItsOlderRefusal()
+    {
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(
+            [.. ACompareWithNoDesign("scan", "photogrammetry"), "--scale-ref-span", "5"]);
+
+        Assert.True(nExit == 2, $"exit {nExit}, stderr: {strError}");
+        Assert.StartsWith("Photogrammetry is scale-free by construction", strError);
+        Assert.DoesNotContain("--scale-ref-span is given without --scale-ref", strError);
+        Assert.Equal("", strOut);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_strTempDir));
+    }
+
+    /// <summary>
+    /// The other side of the line: each form with its own options and nothing
+    /// of the other's is not refused here. It gets as far as the design file,
+    /// which is not there, and that is a failed run (1), not a refused line.
+    /// </summary>
+    [Theory]
+    [InlineData("measured")]
+    [InlineData("scan")]
+    public void Compare_WithOnlyItsOwnFormsOptions_IsNotRefused(string strForm)
+    {
+        string[] aOwn = strForm == "measured"
+            ? ["--nominal-step-z-mm", "4"]
+            : ["--scale-ref", "10:gauge block"];
+
+        (int nExit, _, string strError) = CommandLineRunner.Run([.. ACompareWithNoDesign(strForm), .. aOwn]);
+
+        Assert.True(nExit == 1, $"exit {nExit}, stderr: {strError}");
+        Assert.DoesNotContain("Nothing was run", strError);
+    }
+
+    private string[] ACompareWithNoDesign(string strForm, string strOrigin = "metrology-scan") =>
+    [
+        "compare", "--design", Path.Combine(_strTempDir, "no-such-design.stl"), "--units", "mm",
+        "--voxel-mm", "0.2", "--material", "pla",
+        .. strForm == "measured"
+            ? (string[])["--measured", "39.86x59.79x4.05x25.10", "--instrument-accuracy-mm", "0.02"]
+            : ["--scan", Path.Combine(_strTempDir, "no-such-scan.stl"), "--scan-origin", strOrigin],
+        "--artifacts", Path.Combine(_strTempDir, "artifacts"), "--ledger", Path.Combine(_strTempDir, "ledger.db"),
+    ];
 
     private string[] ACradleWithNoScan(string strOrigin) =>
     [

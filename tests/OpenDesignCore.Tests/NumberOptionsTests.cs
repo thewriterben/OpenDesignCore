@@ -169,6 +169,10 @@ public sealed class NumberOptionsTests : IDisposable
     {
         string[] aCradle = ["run-cradle", "--stl", "scan.stl", "--units", "mm", "--voxel-mm", "0.3", "--scan-origin", "cad-export"];
         string[] aCompare = ["compare", "--design", "design.stl", "--scan", "scan.stl", "--units", "mm", "--voxel-mm", "0.3"];
+        // --nominal-step-z-mm belongs to the --measured form: given with --scan it
+        // is refused for that before its value is read (ADR-0030).
+        string[] aCompareMeasured =
+            ["compare", "--design", "design.stl", "--measured", "40x60x4x25", "--units", "mm", "--voxel-mm", "0.3"];
         string[] aBlock = ["run-calibration-block", "--instrument-accuracy-mm", "0.02", "--voxel-mm", "0.15"];
         string[] aGauge = ["run-lens-gauge", "--voxel-mm", "0.05"];
         string[] aMount = ["run-camera-mount", "--voxel-mm", "0.1", "--tolerance-mm", "0.2"];
@@ -190,7 +194,8 @@ public sealed class NumberOptionsTests : IDisposable
         Add(["run-enclosure", "--voxel-mm", "0.3"], 'f', "clearance-mm", "wall-mm");
         Add(aCradle, 'f', "scale", "clearance-mm", "wall-mm", "split");
         Add(aCradle, 'd', "scale-ref-span");
-        Add(aCompare, 'f', "instrument-accuracy-mm", "scan-accuracy-mm", "nominal-step-z-mm");
+        Add(aCompare, 'f', "instrument-accuracy-mm", "scan-accuracy-mm");
+        Add(aCompareMeasured, 'f', "nominal-step-z-mm");
         Add(aCompare, 'd', "scale-ref-span");
         Add(aBlock, 'f', "instrument-accuracy-mm", "x-mm", "y-mm", "z-mm", "step-z-mm", "tall-depth-y-mm");
         Add(aGauge, 'f',

@@ -119,6 +119,32 @@ internal sealed class CommandOptions
     /// <summary>Whether an option that takes no value was given.</summary>
     public bool BFlag(string strName) => _oFlags.Contains(strName);
 
+    /// <summary>
+    /// Refuses the first of <paramref name="aNames"/> that was given, for a
+    /// command whose line takes a path that does not use it. It writes one
+    /// line to <paramref name="oError"/> and returns true; the command then
+    /// stops with exit code 2, having done nothing.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="BTryRead"/> knows which names a command has, not which of
+    /// them the line in hand will use: <c>compare</c> is two forms under one
+    /// name. The command knows, so it asks here. <paramref name="strWhy"/>
+    /// follows the option's name and ends its own sentence.
+    /// </remarks>
+    public bool BRefusedAsUnused(TextWriter oError, string strWhy, params string[] aNames)
+    {
+        foreach (string strName in aNames)
+        {
+            if (!_oValues.ContainsKey(strName))
+                continue;
+            oError.WriteLine(
+                $"--{strName} {strWhy} Nothing was run: an option the command would not use "
+                + "is refused, not ignored.");
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>The names a command declares, without their <c>--</c>: its value options, then its flags.</summary>
     public static IReadOnlyList<string> OptionsOf(string strCommand)
     {

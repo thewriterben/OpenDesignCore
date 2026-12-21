@@ -27,6 +27,11 @@ using OpenDesignCore.Verification;
 //   refuses one the command would not have read (ADR-0030). A number option
 //   is read by NumberOptions, --voxel-mm by VoxelOption.
 
+// One sentence for the two commands that read a scan (run-cradle, compare).
+const string StrSpanWithNoReference =
+    "is given without --scale-ref, so it would not be used: it is what the reference spans "
+    + "in the mesh file's own coordinates.";
+
 if (args is ["validate-data", ..])
 {
     if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
@@ -171,6 +176,13 @@ if (args is ["run-cradle", ..])
         return 2;
     }
 
+    // The span is carried by the reference, so with no reference it went
+    // nowhere: until 2026-12-21 the cradle was the same with it as without it
+    // (measured). Asked after the check above, which has its own answer for
+    // photogrammetry with no reference.
+    if (oScaleRef is null && oRead.BRefusedAsUnused(Console.Error, StrSpanWithNoReference, "scale-ref-span"))
+        return 2;
+
     try
     {
         CradleRunResult oResult = CradleRun.Execute(
@@ -223,6 +235,27 @@ if (args is ["compare", ..])
             + "would hide a disagreement between them.");
         return 2;
     }
+
+    // An option that belongs to the other instrument is refused (ADR-0030).
+    // Until 2026-12-21 each of these was accepted and the report was the same
+    // with it as without it (measured): a caller who declared a scan origin
+    // beside caliper readings was told nothing.
+    if (bHasMeasured && oRead.BRefusedAsUnused(
+            Console.Error,
+            "is given with --measured, which does not use it: it describes the mesh given to --scan.",
+            "scan-origin", "scale-ref", "scale-ref-span"))
+    {
+        return 2;
+    }
+    if (bHasScan && oRead.BRefusedAsUnused(
+            Console.Error,
+            "is given with --scan, which does not use it: it is the shelf's nominal height, "
+            + "for four readings given to --measured.",
+            "nominal-step-z-mm"))
+    {
+        return 2;
+    }
+
     if (!oOpts.TryGetValue("units", out string? strUnitsArg)
         || !Enum.TryParse(strUnitsArg, ignoreCase: true, out PicoGK.Mesh.EStlUnit eCmpUnits)
         || eCmpUnits == PicoGK.Mesh.EStlUnit.AUTO)
@@ -366,6 +399,12 @@ if (args is ["compare", ..])
                 Console.Error.WriteLine(e.Message);
                 return 2;
             }
+
+            // The span is carried by the reference, so with no reference it
+            // went nowhere. Asked after the check above, which has its own
+            // answer for photogrammetry with no reference.
+            if (oCmpScaleRef is null && oRead.BRefusedAsUnused(Console.Error, StrSpanWithNoReference, "scale-ref-span"))
+                return 2;
 
             oResult = CompareRun.Execute(
                 strDesign, strScanPath!, eCmpUnits, fCmpVoxel,
@@ -1149,6 +1188,8 @@ Console.WriteLine();
 Console.WriteLine("A command reads only the options listed for it here. An option it does not have, an");
 Console.WriteLine("option given twice, an option with no value and a word that is no option are each");
 Console.WriteLine("refused with exit code 2, before anything is run. A value does not begin with --.");
+Console.WriteLine("compare takes the options of one form: --scan-origin, --scale-ref and --scale-ref-span");
+Console.WriteLine("go with --scan, --nominal-step-z-mm with --measured. --scale-ref-span needs --scale-ref.");
 
 // Reached with no arguments, and also when args[0] is not one of the
 // commands above. Until 2026-12-20 a misspelt command returned 0 like a
