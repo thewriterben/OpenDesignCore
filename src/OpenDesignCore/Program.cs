@@ -23,16 +23,22 @@ using OpenDesignCore.Verification;
 //     --artifacts <dir>         artifact store (default: artifacts)
 //     --ledger <path>           ledger database (default: ledger.db)
 //   Every other command is listed with its options in the usage text at the
-//   end of this file. A number option is read by NumberOptions, --voxel-mm by
-//   VoxelOption.
+//   end of this file. A command's words are read by CommandOptions, which
+//   refuses one the command would not have read (ADR-0030). A number option
+//   is read by NumberOptions, --voxel-mm by VoxelOption.
 
-if (args is ["validate-data", .. string[] aRest])
+// One sentence for the two commands that read a scan (run-cradle, compare).
+const string StrSpanWithNoReference =
+    "is given without --scale-ref, so it would not be used: it is what the reference spans "
+    + "in the mesh file's own coordinates.";
+
+if (args is ["validate-data", ..])
 {
-    string strDataDir = aRest is [string strDir, ..] && !strDir.StartsWith("--", StringComparison.Ordinal) ? strDir : "data";
-    int nParts = Array.IndexOf(aRest, "--parts");
-    string strPartsDir = nParts >= 0 && nParts + 1 < aRest.Length
-        ? aRest[nParts + 1]
-        : PartsRegistry.StrResolveDir(Environment.CurrentDirectory);
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    string strDataDir = oRead.LeadingFolder ?? "data";
+    string strPartsDir = oRead.Values.GetValueOrDefault("parts")
+        ?? PartsRegistry.StrResolveDir(Environment.CurrentDirectory);
     try
     {
         DataSet oData = DataStore.LoadAll(strDataDir, strPartsDir);
@@ -51,16 +57,9 @@ if (args is ["validate-data", .. string[] aRest])
 
 if (args is ["run-enclosure", ..])
 {
-    Dictionary<string, string> oOpts = [];
-    for (int i = 1; i < args.Length - 1; i += 2)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        oOpts[args[i][2..]] = args[i + 1];
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
 
     if (!VoxelOption.BTryRead(oOpts, out float fVoxelMm, out string strVoxelError))
     {
@@ -102,16 +101,9 @@ if (args is ["run-enclosure", ..])
 
 if (args is ["run-cradle", ..])
 {
-    Dictionary<string, string> oOpts = [];
-    for (int i = 1; i < args.Length - 1; i += 2)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        oOpts[args[i][2..]] = args[i + 1];
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
 
     if (!oOpts.TryGetValue("stl", out string? strStl))
     {
@@ -152,26 +144,47 @@ if (args is ["run-cradle", ..])
     if (oNumbers.BRefused(Console.Error))
         return 2;
 
+    // `--scale` and a photogrammetry reference are two sources for one
+    // quantity (ADR-0020). Presence is what matters, not the value, so
+    // this checks the key rather than comparing against the 1.0 default.
+    if (eScanOrigin == OpenDesignCore.Import.EScanOrigin.Photogrammetry
+        && oOpts.ContainsKey("scale"))
+    {
+        Console.Error.WriteLine(
+            "--scale is refused for photogrammetry: the scale is derived from --scale-ref "
+            + "and --scale-ref-span (ADR-0020). Drop --scale, or declare the origin this "
+            + "mesh actually has.");
+        return 2;
+    }
+
+    // A scale reference that is refused is a fault in the command line, so it
+    // is read here, before the run, and returns 2 as `compare` does. Until
+    // 2026-12-21 it was read inside the run's try block and returned 1, the
+    // code for a run that was made and failed. The import makes the same
+    // check again (ScanImport), for a caller that does not come through here.
+    OpenDesignCore.Import.ScaleReference? oScaleRef;
     try
     {
-        OpenDesignCore.Import.ScaleReference? oScaleRef =
-            oOpts.TryGetValue("scale-ref", out string? strScaleRef)
-                ? OpenDesignCore.Import.ScaleReference.OParse(strScaleRef, fSpan)
-                : null;
+        oScaleRef = oOpts.TryGetValue("scale-ref", out string? strScaleRef)
+            ? OpenDesignCore.Import.ScaleReference.OParse(strScaleRef, fSpan)
+            : null;
+        OpenDesignCore.Import.ScanProvenance.Validate(eScanOrigin, oScaleRef);
+    }
+    catch (OpenDesignCore.Import.ImportValidationException e)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 2;
+    }
 
-        // `--scale` and a photogrammetry reference are two sources for one
-        // quantity (ADR-0020). Presence is what matters, not the value, so
-        // this checks the key rather than comparing against the 1.0 default.
-        if (eScanOrigin == OpenDesignCore.Import.EScanOrigin.Photogrammetry
-            && oOpts.ContainsKey("scale"))
-        {
-            Console.Error.WriteLine(
-                "--scale is refused for photogrammetry: the scale is derived from --scale-ref "
-                + "and --scale-ref-span (ADR-0020). Drop --scale, or declare the origin this "
-                + "mesh actually has.");
-            return 2;
-        }
+    // The span is carried by the reference, so with no reference it went
+    // nowhere: until 2026-12-21 the cradle was the same with it as without it
+    // (measured). Asked after the check above, which has its own answer for
+    // photogrammetry with no reference.
+    if (oScaleRef is null && oRead.BRefusedAsUnused(Console.Error, StrSpanWithNoReference, "scale-ref-span"))
+        return 2;
 
+    try
+    {
         CradleRunResult oResult = CradleRun.Execute(
             strStlPath: strStl,
             eUnits: eUnits,
@@ -203,16 +216,9 @@ if (args is ["run-cradle", ..])
 
 if (args is ["compare", ..])
 {
-    Dictionary<string, string> oOpts = [];
-    for (int i = 1; i < args.Length - 1; i += 2)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        oOpts[args[i][2..]] = args[i + 1];
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
 
     if (!oOpts.TryGetValue("design", out string? strDesign))
     {
@@ -229,6 +235,27 @@ if (args is ["compare", ..])
             + "would hide a disagreement between them.");
         return 2;
     }
+
+    // An option that belongs to the other instrument is refused (ADR-0030).
+    // Until 2026-12-21 each of these was accepted and the report was the same
+    // with it as without it (measured): a caller who declared a scan origin
+    // beside caliper readings was told nothing.
+    if (bHasMeasured && oRead.BRefusedAsUnused(
+            Console.Error,
+            "is given with --measured, which does not use it: it describes the mesh given to --scan.",
+            "scan-origin", "scale-ref", "scale-ref-span"))
+    {
+        return 2;
+    }
+    if (bHasScan && oRead.BRefusedAsUnused(
+            Console.Error,
+            "is given with --scan, which does not use it: it is the shelf's nominal height, "
+            + "for four readings given to --measured.",
+            "nominal-step-z-mm"))
+    {
+        return 2;
+    }
+
     if (!oOpts.TryGetValue("units", out string? strUnitsArg)
         || !Enum.TryParse(strUnitsArg, ignoreCase: true, out PicoGK.Mesh.EStlUnit eCmpUnits)
         || eCmpUnits == PicoGK.Mesh.EStlUnit.AUTO)
@@ -373,6 +400,12 @@ if (args is ["compare", ..])
                 return 2;
             }
 
+            // The span is carried by the reference, so with no reference it
+            // went nowhere. Asked after the check above, which has its own
+            // answer for photogrammetry with no reference.
+            if (oCmpScaleRef is null && oRead.BRefusedAsUnused(Console.Error, StrSpanWithNoReference, "scale-ref-span"))
+                return 2;
+
             oResult = CompareRun.Execute(
                 strDesign, strScanPath!, eCmpUnits, fCmpVoxel,
                 oOpts.GetValueOrDefault("artifacts", "artifacts"),
@@ -428,16 +461,9 @@ if (args is ["compare", ..])
 
 if (args is ["run-calibration-block", ..])
 {
-    Dictionary<string, string> oOpts = [];
-    for (int i = 1; i < args.Length - 1; i += 2)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        oOpts[args[i][2..]] = args[i + 1];
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
 
     NumberOptions oNumbers = new(oOpts);
     float fInstrAcc = oNumbers.FSingleRequired(
@@ -516,16 +542,9 @@ if (args is ["run-calibration-block", ..])
 
 if (args is ["run-lens-gauge", ..])
 {
-    Dictionary<string, string> oOpts = [];
-    for (int i = 1; i < args.Length - 1; i += 2)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        oOpts[args[i][2..]] = args[i + 1];
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
 
     LensFitGaugeParams oGaugeDefault = LensFitGaugeParams.ODefault();
     NumberOptions oNumbers = new(oOpts);
@@ -600,16 +619,9 @@ if (args is ["run-lens-gauge", ..])
 
 if (args is ["run-camera-mount", ..])
 {
-    Dictionary<string, string> oOpts = [];
-    for (int i = 1; i < args.Length - 1; i += 2)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        oOpts[args[i][2..]] = args[i + 1];
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
 
     if (!VoxelOption.BTryRead(oOpts, out float fMountVoxelMm, out string strMountVoxelError))
     {
@@ -715,16 +727,9 @@ if (args is ["run-camera-mount", ..])
 
 if (args is ["run-sensor-node-enclosure", ..])
 {
-    Dictionary<string, string> oOpts = [];
-    for (int i = 1; i < args.Length - 1; i += 2)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        oOpts[args[i][2..]] = args[i + 1];
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
     if (!VoxelOption.BTryRead(oOpts, out float fEncVoxelMm, out string strEncVoxelError))
     {
         Console.Error.WriteLine(strEncVoxelError);
@@ -782,16 +787,9 @@ if (args is ["run-sensor-node-enclosure", ..])
 
 if (args is ["run-module-plate", ..])
 {
-    Dictionary<string, string> oOpts = [];
-    for (int i = 1; i < args.Length - 1; i += 2)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        oOpts[args[i][2..]] = args[i + 1];
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
     if (!oOpts.TryGetValue("part", out string? strPlatePart))
     {
         Console.Error.WriteLine("--part is required: the registry id of the board, such as electronic/<name>.");
@@ -862,16 +860,9 @@ if (args is ["run-module-plate", ..])
 
 if (args is ["compensate", ..])
 {
-    Dictionary<string, string> oOpts = [];
-    for (int i = 1; i < args.Length - 1; i += 2)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        oOpts[args[i][2..]] = args[i + 1];
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
 
     if (!oOpts.TryGetValue("comparison", out string? strComparison))
     {
@@ -976,20 +967,9 @@ if (args is ["compensate", ..])
 
 if (args is ["handoff", ..])
 {
-    Dictionary<string, string> oOpts = [];
-    List<string> aFlags = [];
-    for (int i = 1; i < args.Length; i++)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
-            oOpts[args[i][2..]] = args[++i];
-        else
-            aFlags.Add(args[i][2..]);
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
 
     NumberOptions oNumbers = new(oOpts);
     long nRunId = oNumbers.NInt64Required("run", "--run <ledger run id> is required.");
@@ -1010,7 +990,7 @@ if (args is ["handoff", ..])
             strStageDir: strStage,
             strStudioUrl: oOpts.GetValueOrDefault("studio", "http://localhost:8770").TrimEnd('/'),
             strGcodeFilename: oOpts.GetValueOrDefault("print"),
-            bOffline: aFlags.Contains("offline"),
+            bOffline: oRead.BFlag("offline"),
             strUploadFilename: oOpts.GetValueOrDefault("upload"));
 
         Console.WriteLine($"handoff {oResult.HandoffId}: {oResult.Status}");
@@ -1038,16 +1018,9 @@ if (args is ["verify-artifact", ..])
     //   --volume-tol-pct <v>     required, no default: a default percentage is a number nobody measured
     //   --bbox-tol-mm <v>        default 2 x the run's voxel size, recorded with that derivation
     //   --artifacts / --ledger   as for run-enclosure
-    Dictionary<string, string> oOpts = [];
-    for (int i = 1; i < args.Length - 1; i += 2)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        oOpts[args[i][2..]] = args[i + 1];
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
     NumberOptions oNumbers = new(oOpts);
     long nRunId = oNumbers.NInt64Required("run", "--run <ledger run id> is required.");
     double fVolTol = oNumbers.FDoubleRequired(
@@ -1105,16 +1078,9 @@ if (args is ["render-thumbnail", ..])
     //
     // There is no tolerance argument because there is nothing to judge. This
     // renders and records; it does not check anything, and the record says so.
-    Dictionary<string, string> oOpts = [];
-    for (int i = 1; i < args.Length - 1; i += 2)
-    {
-        if (!args[i].StartsWith("--", StringComparison.Ordinal))
-        {
-            Console.Error.WriteLine($"Unexpected argument '{args[i]}'.");
-            return 2;
-        }
-        oOpts[args[i][2..]] = args[i + 1];
-    }
+    if (!CommandOptions.BTryRead(args, Console.Error, out CommandOptions? oRead))
+        return 2;
+    IReadOnlyDictionary<string, string> oOpts = oRead.Values;
     NumberOptions oNumbers = new(oOpts);
     long nRunId = oNumbers.NInt64Required("run", "--run <ledger run id> is required.");
     if (oNumbers.BRefused(Console.Error))
@@ -1196,6 +1162,7 @@ Console.WriteLine("       OpenDesignCore compare --design <stl> --units <u> --vo
 Console.WriteLine("                              (--scan <stl> --scan-origin <cad-export|metrology-scan|photogrammetry>");
 Console.WriteLine("                                 [--scale-ref <length-mm>:<what was measured, and how>]");
 Console.WriteLine("                                 [--scale-ref-span <span in file units>]");
+Console.WriteLine("                                 [--scan-accuracy-mm <v>]");
 Console.WriteLine("                               | --measured <X>x<Y>x<Z>, or <X>x<Y>x<Zlow>x<Zhigh> with --nominal-step-z-mm <v>)");
 Console.WriteLine("                              (each measured dimension takes 1..n comma-separated readings)");
 Console.WriteLine("                              [--instrument-accuracy-mm <v>]");
@@ -1217,6 +1184,12 @@ Console.WriteLine();
 Console.WriteLine("A number is written with a decimal point and no unit, such as 2.5. A decimal comma,");
 Console.WriteLine("a unit, NaN and Infinity are refused. Only --measured takes a comma: there it separates");
 Console.WriteLine("repeated readings of one dimension, so 40,5 is two readings.");
+Console.WriteLine();
+Console.WriteLine("A command reads only the options listed for it here. An option it does not have, an");
+Console.WriteLine("option given twice, an option with no value and a word that is no option are each");
+Console.WriteLine("refused with exit code 2, before anything is run. A value does not begin with --.");
+Console.WriteLine("compare takes the options of one form: --scan-origin, --scale-ref and --scale-ref-span");
+Console.WriteLine("go with --scan, --nominal-step-z-mm with --measured. --scale-ref-span needs --scale-ref.");
 
 // Reached with no arguments, and also when args[0] is not one of the
 // commands above. Until 2026-12-20 a misspelt command returned 0 like a
