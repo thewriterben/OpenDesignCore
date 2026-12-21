@@ -34,6 +34,20 @@ public static class CradleModel
     public static float FResolutionFloorMm(float fWallMm, float fClearanceMm)
         => fClearanceMm > 0 ? Math.Min(fWallMm / 2f, fClearanceMm) : fWallMm / 2f;
 
+    /// <summary>
+    /// Size of the box that holds every field <see cref="VoxBuild"/> makes,
+    /// mm, from the imported scan's size. With the scan's floor at Z = 0 the
+    /// clearance cavity runs from -clearance to height + clearance, and the
+    /// block from -(clearance + wall) up to the split, so in Z the union is
+    /// height + 2 clearance + wall whatever the split; in X and Y the block is
+    /// the widest. Used to count voxels before a run, not to build anything.
+    /// </summary>
+    public static Vector3 VecBuildExtentMm(Vector3 vecScanSizeMm, float fClearanceMm, float fWallMm)
+        => new(
+            vecScanSizeMm.X + 2 * fClearanceMm + 2 * fWallMm,
+            vecScanSizeMm.Y + 2 * fClearanceMm + 2 * fWallMm,
+            vecScanSizeMm.Z + 2 * fClearanceMm + fWallMm);
+
     public static Voxels VoxBuild(Library oLib, Mesh mshScan, CradleParams oParams, float fVoxelSizeMm)
     {
         if (oParams.ClearanceMm < 0 || oParams.WallMm <= 0)

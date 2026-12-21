@@ -40,8 +40,14 @@ public static class CradleRun
         float fSplitFraction,
         string strArtifactsDir,
         string strLedgerPath,
-        string strCommit)
+        string strCommit,
+        Action<ScanImportResult>? oCheckScan = null)
     {
+        // oCheckScan: called once the scan is imported and its size known, before
+        // any voxel work; it refuses by throwing. The MCP server passes its voxel
+        // budget here, and the command line passes nothing and stays uncapped
+        // (ADR-0009). The scan is already in the store when it runs: the size
+        // it needs is the one the import measures, after units and scale.
         byte[] abStl;
         string strScanHash;
         int nScanTriangles;
@@ -53,6 +59,7 @@ public static class CradleRun
         {
             ScanImportResult oScan = ScanImport.OImport(
                 oLib, strStlPath, eUnits, fPostScale, eOrigin, oScaleRef, strArtifactsDir);
+            oCheckScan?.Invoke(oScan);
             strScanHash = oScan.ScanSha256;
             nScanTriangles = oScan.TriangleCount;
             fEffectiveScale = oScan.EffectiveScale;

@@ -80,9 +80,9 @@ public static class McpGuard
         double fCount = (fXMm / fVoxelMm) * (fYMm / fVoxelMm) * (fZMm / fVoxelMm);
         if (fCount > FMaxVoxelCount)
         {
-            throw new McpGuardException(
-                $"Request implies ~{fCount:E2} voxels, over the MCP budget of {FMaxVoxelCount:E2}. " +
-                "Use a coarser voxel size or run it from the CLI.");
+            // Invariant culture: a reason the caller reads is the same on every machine.
+            throw new McpGuardException(string.Create(CultureInfo.InvariantCulture,
+                $"Request implies ~{fCount:E2} voxels, over the MCP budget of {FMaxVoxelCount:E2}. Use a coarser voxel size or run it from the CLI."));
         }
     }
 

@@ -397,7 +397,8 @@ public sealed class OdcTools
         string strStl = McpGuard.StrResolveInsideRoot(StrRoot, stlPath);
         CradleRunResult oResult = CradleRun.Execute(
             strStl, eUnits, 1.0f, eOrigin, oScaleRef, (float)voxelMm, (float)clearanceMm,
-            (float)wallMm, (float)splitFraction, StrArtifactsDir, StrLedgerPath, strCommit: BuildCommit.StrCurrent);
+            (float)wallMm, (float)splitFraction, StrArtifactsDir, StrLedgerPath, strCommit: BuildCommit.StrCurrent,
+            oCheckScan: oScan => CheckCradleVolume(oScan, (float)voxelMm, (float)clearanceMm, (float)wallMm));
 
         return StrJson(new
         {
@@ -407,6 +408,33 @@ public sealed class OdcTools
             provenance_sha256 = oResult.ProvenanceSha256,
             artifact_path = oResult.ArtifactPath,
         });
+    }
+
+    /// <summary>
+    /// The voxel budget for <c>run_cradle</c>, counted over the box that holds
+    /// everything the cradle build makes (<see cref="CradleModel.VecBuildExtentMm"/>).
+    /// Until 2026-12-21 this tool checked the voxel size and never the count,
+    /// so a scan of about 63 mm at the finest voxel size the server accepts
+    /// was already past the budget and ran. The size is the imported one, so
+    /// the scan is in the store by the time this refuses; the refusal says so.
+    /// </summary>
+    private static void CheckCradleVolume(ScanImportResult oScan, float fVoxelMm, float fClearanceMm, float fWallMm)
+    {
+        System.Numerics.Vector3 vecBox = CradleModel.VecBuildExtentMm(oScan.SizeMm, fClearanceMm, fWallMm);
+        try
+        {
+            McpGuard.CheckVolume(vecBox.X, vecBox.Y, vecBox.Z, fVoxelMm);
+        }
+        catch (McpGuardException e)
+        {
+            System.Globalization.CultureInfo oInv = System.Globalization.CultureInfo.InvariantCulture;
+            throw new McpGuardException(
+                e.Message
+                + string.Create(oInv, $" The scan measures {oScan.SizeMm.X:F1} x {oScan.SizeMm.Y:F1} x {oScan.SizeMm.Z:F1} mm,")
+                + string.Create(oInv, $" and the cradle build spans {vecBox.X:F1} x {vecBox.Y:F1} x {vecBox.Z:F1} mm with its clearance and wall.")
+                + $" The scan file was stored in the artifact store (scan_sha256 {oScan.ScanSha256}), as every imported scan is;"
+                + " nothing was built and no run was recorded.", e);
+        }
     }
 
     [McpServerTool(Name = "run_webcam_stand")]
