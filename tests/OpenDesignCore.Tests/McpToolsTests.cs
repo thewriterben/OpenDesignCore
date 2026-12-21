@@ -204,7 +204,7 @@ public sealed class McpToolsTests : IDisposable
     {
         Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
         McpGuardException oEx = Assert.Throws<McpGuardException>(
-            () => OdcTools.RunCradle("scan.stl", units: "auto", voxelMm: 0.4));
+            () => OdcTools.RunCradle("scan.stl", units: "auto", voxelMm: 0.4, clearanceMm: 0.4));
         Assert.Contains("AUTO is refused", oEx.Message);
     }
 
@@ -217,7 +217,7 @@ public sealed class McpToolsTests : IDisposable
         // read why, not just that it failed (ADR-0019, and the refusal-
         // readability fix of 2026-09-07).
         McpGuardException oEx = Assert.Throws<McpGuardException>(
-            () => OdcTools.RunCradle("scan.stl", units: "mm", voxelMm: 0.4));
+            () => OdcTools.RunCradle("scan.stl", units: "mm", voxelMm: 0.4, clearanceMm: 0.4));
 
         Assert.Contains("cad-export|metrology-scan|photogrammetry", oEx.Message);
         Assert.Contains("takes no default", oEx.Message);
@@ -230,7 +230,7 @@ public sealed class McpToolsTests : IDisposable
 
         McpGuardException oEx = Assert.Throws<McpGuardException>(
             () => OdcTools.RunCradle(
-                "scan.stl", units: "mm", voxelMm: 0.4, scanOrigin: "photogrammetry"));
+                "scan.stl", units: "mm", voxelMm: 0.4, clearanceMm: 0.4, scanOrigin: "photogrammetry"));
 
         Assert.Contains("scale-free", oEx.Message);
     }

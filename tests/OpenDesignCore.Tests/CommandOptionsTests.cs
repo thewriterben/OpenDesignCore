@@ -511,6 +511,26 @@ public sealed partial class CommandOptionsTests : IDisposable
     }
 
     /// <summary>
+    /// The clearance takes no default (ADR-0031). Until 2026-12-21 this line
+    /// ran at 0.30 mm while the MCP tool ran the same scan at 0.40 mm.
+    /// </summary>
+    [Fact]
+    public void RunCradle_WithNoClearance_IsRefused_WithExitCode2_AndWritesNothing()
+    {
+        string[] aWhole = ACradleWithNoScan("metrology-scan");
+        int nClearance = Array.IndexOf(aWhole, "--clearance-mm");
+        Assert.True(nClearance >= 0);
+        string[] aLine = [.. aWhole[..nClearance], .. aWhole[(nClearance + 2)..]];
+
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(aLine);
+
+        Assert.True(nExit == 2, $"exit {nExit}, stderr: {strError}");
+        Assert.StartsWith("--clearance-mm is required", strError);
+        Assert.Equal("", strOut);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_strTempDir));
+    }
+
+    /// <summary>
     /// `--scale` given for photogrammetry is refused before the reference is
     /// read, so a line with both faults is answered with the `--scale` one.
     /// </summary>
@@ -625,7 +645,7 @@ public sealed partial class CommandOptionsTests : IDisposable
     private string[] ACradleWithNoScan(string strOrigin) =>
     [
         "run-cradle", "--stl", Path.Combine(_strTempDir, "no-such-scan.stl"), "--units", "mm",
-        "--voxel-mm", "0.3", "--scan-origin", strOrigin,
+        "--voxel-mm", "0.3", "--clearance-mm", "0.3", "--scan-origin", strOrigin,
         "--artifacts", Path.Combine(_strTempDir, "artifacts"), "--ledger", Path.Combine(_strTempDir, "ledger.db"),
     ];
 
