@@ -954,7 +954,7 @@ if (args is ["compensate", ..])
 
             string strConfirmation = CompensationRun.StrPropose(
                 oResult,
-                oOpts.GetValueOrDefault("studio", "http://localhost:8770").TrimEnd('/'),
+                oOpts.GetValueOrDefault("studio", StudioAddress.StrDefaultUrl).TrimEnd('/'),
                 strProfileKey,
                 oMachine,
                 fPrintedFlow);
@@ -993,7 +993,7 @@ if (args is ["handoff", ..])
             strLedgerPath: oOpts.GetValueOrDefault("ledger", "ledger.db"),
             nRunId: nRunId,
             strStageDir: strStage,
-            strStudioUrl: oOpts.GetValueOrDefault("studio", "http://localhost:8770").TrimEnd('/'),
+            strStudioUrl: oOpts.GetValueOrDefault("studio", StudioAddress.StrDefaultUrl).TrimEnd('/'),
             strGcodeFilename: oOpts.GetValueOrDefault("print"),
             bOffline: oRead.BFlag("offline"),
             strUploadFilename: oOpts.GetValueOrDefault("upload"));
