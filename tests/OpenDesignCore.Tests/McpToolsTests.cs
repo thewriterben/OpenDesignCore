@@ -1053,12 +1053,17 @@ public sealed class McpToolsTests : IDisposable
     [Fact]
     public void VolumeBudget_ReasonReadsTheSameInEveryCulture()
     {
-        // run_cradle passes this reason on whole, so a comma-decimal machine
-        // must not turn "6.40E+010" into "6,40E+010".
+        // run_cradle passes this reason on whole, so a comma-decimal culture
+        // must not turn "6.40E+010" into "6,40E+010". The executables run in
+        // invariant globalization, and so does a CI step, where a named culture
+        // such as de-DE cannot be made; a copy of the invariant culture with a
+        // comma separator stands in for one and needs no ICU.
         CultureInfo oBefore = CultureInfo.CurrentCulture;
+        CultureInfo oComma = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+        oComma.NumberFormat.NumberDecimalSeparator = ",";
         try
         {
-            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            CultureInfo.CurrentCulture = oComma;
             McpGuardException oEx = Assert.Throws<McpGuardException>(
                 () => McpGuard.CheckVolume(200, 200, 200, 0.05f));
             Assert.Contains("~6.40E+010 voxels", oEx.Message);
