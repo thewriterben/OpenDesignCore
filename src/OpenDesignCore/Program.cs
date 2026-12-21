@@ -1008,6 +1008,14 @@ if (args is ["handoff", ..])
             Console.WriteLine($"  will run: {oResult.WillRun}");
         return 0;
     }
+    catch (StudioUnreachableException e)
+    {
+        // The handoff states the fact; the advice is this route's, where
+        // --offline is an option the caller can give (ADR-0033).
+        Console.Error.WriteLine(
+            e.Message + " Start studio-core, or rerun with --offline to record a staged-offline handoff.");
+        return 1;
+    }
     catch (HandoffException e)
     {
         Console.Error.WriteLine(e.Message);

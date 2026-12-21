@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using OpenDesignCore.Mcp;
@@ -40,6 +41,92 @@ public sealed class McpToolsTests : IDisposable
             oDir = oDir.Parent;
         Assert.NotNull(oDir);
         return oDir.FullName;
+    }
+
+    /// <summary>Run rows only: <c>list_runs</c> reads the ledger, not the store.</summary>
+    private void SeedRuns(int nCount)
+    {
+        using OpenDesignCore.Provenance.Ledger oLedger = new(Path.Combine(_strTempDir, "ledger.db"));
+        for (int i = 1; i <= nCount; i++)
+        {
+            oLedger.NAppend(new OpenDesignCore.Provenance.RunRecord
+            {
+                CreatedUtc = "2026-12-21T00:00:00.0000000Z",
+                Model = "enclosure-shell/0.1",
+                VoxelSizeMm = "0.20",
+                InputsJson = "{}",
+                VersionsJson = "{}",
+                ArtifactSha256 = i.ToString("x64", CultureInfo.InvariantCulture),
+                ProvenanceSha256 = i.ToString("x64", CultureInfo.InvariantCulture),
+                Passed = true,
+            });
+        }
+    }
+
+    private static long[] AIds(string strJson)
+    {
+        using JsonDocument oDoc = JsonDocument.Parse(strJson);
+        return [.. oDoc.RootElement.EnumerateArray().Select(o => o.GetProperty("id").GetInt64())];
+    }
+
+    /// <summary>
+    /// A limit outside the range is refused, not moved into it (ADR-0033).
+    /// Measured over stdio on <c>main</c> at <c>589a4d20</c> with a ledger of
+    /// 205 runs: limits 0 and -5 returned one run, and limits 201 and 500
+    /// returned the same 200 runs as limit 200, each with no error and
+    /// nothing in the reply to say the limit had been changed.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(-5)]
+    [InlineData(201)]
+    [InlineData(500)]
+    [InlineData(int.MinValue)]
+    [InlineData(int.MaxValue)]
+    public void ListRuns_RefusesALimitOutsideItsRange_NamingTheRangeAndTheValueSent(int nLimit)
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+
+        McpGuardException oEx = Assert.Throws<McpGuardException>(() => OdcTools.ListRuns(nLimit));
+
+        Assert.Equal(
+            $"limit must be from 1 to 200; the call gave {nLimit.ToString(CultureInfo.InvariantCulture)}. " +
+            "Nothing was listed.",
+            oEx.Message);
+        // Refused before the ledger is opened: opening it would create the file.
+        Assert.False(File.Exists(Path.Combine(_strTempDir, "ledger.db")), "A refused list_runs opened the ledger.");
+    }
+
+    [Fact]
+    public void ListRuns_ReturnsTheNewestRunsUpToTheLimit_NewestLast()
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+        SeedRuns(3);
+
+        Assert.Equal([3L], AIds(OdcTools.ListRuns(1)));
+        Assert.Equal([2L, 3L], AIds(OdcTools.ListRuns(2)));
+        Assert.Equal([1L, 2L, 3L], AIds(OdcTools.ListRuns(McpGuard.NMaxListRows)));
+        Assert.Equal([1L, 2L, 3L], AIds(OdcTools.ListRuns()));
+    }
+
+    /// <summary>
+    /// The range a caller reads in the tool's schema is the one the guard
+    /// holds. An attribute cannot be built from the constant, so this test
+    /// is what keeps the two from drifting.
+    /// </summary>
+    [Fact]
+    public void ListRuns_ItsLimitDescriptionStatesTheRangeTheGuardHolds()
+    {
+        System.Reflection.ParameterInfo oLimit =
+            Assert.Single(typeof(OdcTools).GetMethod(nameof(OdcTools.ListRuns))!.GetParameters());
+        string strDescription = Assert.Single(
+            oLimit.GetCustomAttributes(typeof(System.ComponentModel.DescriptionAttribute), false)
+                .Cast<System.ComponentModel.DescriptionAttribute>()).Description;
+
+        Assert.Contains(
+            $"from 1 to {McpGuard.NMaxListRows.ToString(CultureInfo.InvariantCulture)}", strDescription);
+        Assert.Contains("refused", strDescription);
     }
 
     [Fact]

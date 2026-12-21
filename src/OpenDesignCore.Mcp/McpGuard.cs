@@ -1,3 +1,4 @@
+using System.Globalization;
 using ModelContextProtocol;
 
 namespace OpenDesignCore.Mcp;
@@ -38,6 +39,26 @@ public static class McpGuard
 
     /// <summary>Largest voxel count a request may imply, before it is refused.</summary>
     public const double FMaxVoxelCount = 2.0e9;
+
+    /// <summary>Most rows <c>list_runs</c> returns in one call.</summary>
+    public const int NMaxListRows = 200;
+
+    /// <summary>
+    /// Refuses a row limit outside 1 to <see cref="NMaxListRows"/>. Until
+    /// 2026-12-21 <c>list_runs</c> moved such a limit into the range and
+    /// answered, so a caller that asked for 500 rows got 200 and a caller
+    /// that asked for none got one, with nothing in the reply to say so
+    /// (ADR-0033).
+    /// </summary>
+    public static void CheckRowLimit(int nLimit)
+    {
+        if (nLimit < 1 || nLimit > NMaxListRows)
+        {
+            throw new McpGuardException(string.Create(
+                CultureInfo.InvariantCulture,
+                $"limit must be from 1 to {NMaxListRows}; the call gave {nLimit}. Nothing was listed."));
+        }
+    }
 
     public static void CheckVoxelSize(float fVoxelMm)
     {
