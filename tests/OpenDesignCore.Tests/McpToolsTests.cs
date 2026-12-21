@@ -26,6 +26,13 @@ public sealed class McpToolsTests : IDisposable
         Directory.Delete(_strTempDir, recursive: true);
     }
 
+    /// <summary>
+    /// The top-level <c>commit</c> of a sidecar written by this build (ADR-0032).
+    /// Until 2026-12-21 every run over MCP recorded the word <c>mcp</c> there.
+    /// </summary>
+    private static string StrBuildCommitField =>
+        "\"commit\":\"" + OpenDesignCore.Provenance.BuildCommit.StrCurrent + "\"";
+
     private static string StrRepoRoot()
     {
         DirectoryInfo? oDir = new(AppContext.BaseDirectory);
@@ -277,6 +284,7 @@ public sealed class McpToolsTests : IDisposable
         Assert.Equal(OpenDesignCore.Models.WebcamStandModel.StrModelId, oRow.GetProperty("model").GetString());
 
         string strProvenance = OdcTools.GetProvenance(nRunId);
+        Assert.Contains(StrBuildCommitField, strProvenance);
         Assert.Contains("grip_clearance_mm", strProvenance);
         Assert.Contains("test values, not a webcam", strProvenance);
     }
@@ -609,6 +617,7 @@ public sealed class McpToolsTests : IDisposable
         // The column table is what turns a reading into a clearance, so it has
         // to come back to the caller that will be told the reading.
         string strProvenance = OdcTools.GetProvenance(nRunId);
+        Assert.Contains(StrBuildCommitField, strProvenance);
         Assert.Contains("clearance_mm", strProvenance);
         Assert.Contains("tally_dots", strProvenance);
         Assert.Contains(PrinterFitGaugeTests.StrTestSource, strProvenance);
@@ -760,6 +769,7 @@ public sealed class McpToolsTests : IDisposable
             Assert.Equal(strModelId, oRow.GetProperty("model").GetString());
 
             string strProvenance = OdcTools.GetProvenance(nRunId);
+            Assert.Contains(StrBuildCommitField, strProvenance);
             Assert.Contains(strRecorded, strProvenance);
             Assert.Contains("hole_clearance_mm", strProvenance);
         }
@@ -802,6 +812,7 @@ public sealed class McpToolsTests : IDisposable
             postDiameterMm: 8, screwDiameterMm: 3, holeClearanceMm: 0.5, voxelMm: 0.5));
         Assert.True(File.Exists(oRun.RootElement.GetProperty("artifact_path").GetString()));
         string strProvenance = OdcTools.GetProvenance(oRun.RootElement.GetProperty("run_id").GetInt64());
+        Assert.Contains(StrBuildCommitField, strProvenance);
         Assert.Contains("registry_file_sha256", strProvenance);
         Assert.Contains("test-board.brd", strProvenance);
 

@@ -28,7 +28,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-          # StrGitCommit() reads the checked-out commit into provenance.
+          # The build stamps the checked-out commit into the assemblies, and
+          # provenance reads it from there (ADR-0032). The stamp needs HEAD,
+          # not the history; the depth is as it was when provenance asked git.
           fetch-depth: 0
 
       # Parts come from OpenPartsCore at run time (ADR-0016). Without this

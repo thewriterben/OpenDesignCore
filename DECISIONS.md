@@ -993,3 +993,49 @@ Measured with this change, over stdio with the same registry: each of the first 
 - `scanOrigin` on `run_cradle`. It is described as required and has an empty default, so it is absent from the schema's `required` list; the tool's own refusal lists the origins to choose from, which the general sentence would not.
 
 **Consequences.** Three kinds of call that used to run are now refused, and each is a breaking change meant to be one: `run_cradle` or `run-cradle` with no clearance (a caller that relied on a default now states it; `examples/platform-walkthrough/run.ps1` already did); `run_cradle` with a span and no reference; and `run_cradle` with a reference and a span of zero or less, including a caller that sent `0` to mean "no span", which now leaves the argument out. A reason that is passed on can carry an absolute path on the server's machine: "Scan file not found" names the full path of the mesh it looked for, and the registry and data refusals name the folders they looked in. The caller is the local assistant on the same machine and the command line prints the same sentences, so that is accepted here; a server offered to a caller on another machine would have to revisit it. A tool that gains a required parameter needs nothing more: the schema lists it and the filter names it.
+
+## ADR-0032 - A provenance sidecar's commit is the one the build was made from, on both routes
+
+**Date:** 2026-12-21
+**Status:** accepted.
+
+**Context.** Every provenance sidecar has a `commit` field, and the rule it serves is that an artifact carries the commit of the tool that made it. The two routes filled it in differently, and neither from the tool. The command line ran `git rev-parse HEAD` in the folder the shell was in when the command was started (`StrGitCommit` in `Program.cs`, called at twelve places) and wrote `unknown` when that failed. The MCP server wrote the fixed word `mcp` at ten places: nine run tools in `OdcTools.cs` and `verify_artifact` in `OdcVerifyTools.cs`.
+
+Measured on `main` at `3b8349bf`, with one Release build and `run-calibration-block --voxel-mm 0.2 --instrument-accuracy-mm 0.02` writing to a new artifacts folder and ledger each time:
+
+- Started in this repository's folder: commit `3b8349bf2457c82abf1f6d8a39cfd7d85dd918ee`, sidecar `sha256:c2a447a0`.
+- Started in the folder of a repository that holds this one as a submodule: commit `34d70cef2fbe39d986f8157d73432962cfdb23e1`, which is that other repository's commit, sidecar `sha256:66f29be3`.
+- Started in a folder that is in no repository: commit `unknown`, sidecar `sha256:362bf9a5`.
+- The three runs wrote the same STL, `sha256:b74407de`.
+- `run_cradle` through the MCP server, for a scan at 0.3 mm with a clearance of 0.4 mm, wrote `"commit":"mcp"`, sidecar `sha256:f6cbb06c`.
+
+So the field named whatever was checked out where the caller stood, the second case recorded a commit that does not exist in this repository, and nothing a sidecar from the MCP route said identified the source it came from.
+
+The build already carries the answer. Read in the installed SDK (10.0.301): `Microsoft.Build.Tasks.Git.targets` sets `SourceRevisionId` from the checkout, and `Microsoft.NET.GenerateAssemblyInfo.targets` appends it to the assembly's informational version after a `+`, unless a project turns that off. No project file here sets either. Measured: an assembly built in a checkout reads `0.1.0+` and the 40 characters of HEAD, a build after HEAD has moved reads the new commit, and a build of a copy of the tree with no `.git` reads `0.1.0`.
+
+**Options.**
+1. Keep asking git when a run starts, in the program's folder in place of the shell's. It needs git on the path, the program's folder is no checkout once the build is copied, and it answers what is checked out now, not what was built.
+2. Read the commit the build was stamped with.
+3. Option 2, and a new field that names the route. The same run would then write different provenance bytes by route, and a reader comparing two sidecars would have to know to skip it.
+
+For a build that carries no commit there are two answers: refuse to run, or run and record that the commit is unknown.
+
+**Decision.**
+- Option 2. `BuildCommit.StrCurrent` reads the informational version of the core assembly once and returns the text after the first `+` when it is a commit by the rule `GitHead` already uses for the parts registry (40 hexadecimal characters, returned in lower case), and `unknown` otherwise. Both routes pass it: the twelve places in `Program.cs` and the ten in the MCP server. `StrGitCommit` is deleted, so the command line starts no process to fill the field.
+- A build that carries no commit runs, and its sidecars say `"commit":"unknown"` (Benji's choice, 2026-12-21). That is the word the command line already wrote, and a build from a source archive stays usable. A reader that needs a commit must treat `unknown` as none.
+- No route field (Benji's choice, 2026-12-21). From one build, the same run writes the same provenance bytes over MCP and on the command line.
+- The schema stays `odc/provenance/0.3`: the field's name and type are unchanged, and no value it can now hold is one it could not hold before.
+- The run classes keep `strCommit` as a required argument. The commit is still an input the caller states, and the tests go on passing their own.
+
+Measured with this change, with one Release build made in a checkout at `3b8349bf`: the calibration block run above, started in the same three folders, records `3b8349bf2457c82abf1f6d8a39cfd7d85dd918ee` each time and writes one sidecar, `sha256:c2a447a0`, with the same STL as before. `run_enclosure` over stdio for `electronic/esp32-s3-wroom-1` at 0.5 mm and `run-enclosure` on the command line with the same part, voxel size, data folder and registry, started in a folder that is in no repository, write the same artifact (`sha256:9d586f2d`) and the same sidecar (`sha256:3a9be66b`), with that commit in it. `run_cradle` and `run-cradle` for the scan above, with the same voxel size and clearance, write the same artifact (`sha256:93569612`) and the same sidecar (`sha256:91b4e90e`). Two tests hold the sidecars of an enclosure pair and of a cradle pair to equal bytes, with the command line started in a temp folder: inside the checkout, a command line that asked git again would get the build's own commit and pass. Each was seen to fail with the older behaviour put back: both when every command line call asked the current folder for its commit, and the cradle one when the server's cradle call wrote `mcp`. Another test fails when the build's stamp differs from the checkout's HEAD.
+
+**What this does not check.**
+- Uncommitted changes. The stamp is HEAD and says nothing about the working tree: the measurements above were made with this change still uncommitted, and they carry `3b8349bf`. A sidecar's commit means "built from a tree at this commit, possibly modified".
+- A stale build. The stamp is written when the assembly is compiled. A binary built before HEAD moved, and run after, records the commit it was built at, which is the true one for that binary. The test that compares the stamp with HEAD fails on a run with `--no-build` after HEAD has moved, until the next build.
+- The SDK on other machines. The stamp was read in SDK 10.0.301 on one Windows machine. If a later SDK stops writing it, sidecars say `unknown` and that test fails in a checkout.
+- Whether the commit is on the remote. A build from a local commit, or from the merge commit CI makes for a pull request, records a commit that may be on no branch.
+- A route field's use. A reader can no longer tell from a sidecar which route made it.
+- Equal bytes for every tool. The pair of routes was measured for the enclosure and the cradle, and tests hold those two pairs. Four other MCP tests check the commit field of the webcam stand, the printer fit gauge, the four scan bench parts and the module plate. Ten of the twelve command line calls have no test that reads the field: the calibration block's was measured as above, and the others pass the same value by the same expression. `verify_artifact` (it needs Blender) was not run on either route.
+- A repository whose commits are not 40 characters. `GitHead.StrIfSha`, the rule the parts registry's commit already goes by, takes 40 hex characters, so a 64-character commit after the plus sign is recorded as `unknown` (a test row holds that). What the SDK stamps in a SHA-256 repository was not read.
+
+**Consequences.** A sidecar from the MCP route no longer says `mcp`, so the provenance hash of a run made through the server differs from the hash the same run got from an older build; the artifact's hash does not. Sidecars already in a store are not rewritten, and the ones from the MCP route keep the word. A command line run started outside the checkout, which used to record `unknown` or another repository's commit, now records the build's, and one started inside it records what it did before when the build is current. No code in this repository reads a sidecar's `commit` to decide anything. A build made outside a checkout records `unknown` on both routes, where the command line used to record whatever git reported in the shell's folder.

@@ -323,7 +323,7 @@ public sealed class OdcTools
 
         EnclosureRunResult oResult = EnclosureRun.Execute(
             StrDataDir, StrPartsDir, partId, (float)voxelMm, (float)clearanceMm, (float)wallMm,
-            StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+            StrArtifactsDir, StrLedgerPath, strCommit: BuildCommit.StrCurrent);
 
         return StrJson(new
         {
@@ -395,7 +395,7 @@ public sealed class OdcTools
         string strStl = McpGuard.StrResolveInsideRoot(StrRoot, stlPath);
         CradleRunResult oResult = CradleRun.Execute(
             strStl, eUnits, 1.0f, eOrigin, oScaleRef, (float)voxelMm, (float)clearanceMm,
-            (float)wallMm, (float)splitFraction, StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+            (float)wallMm, (float)splitFraction, StrArtifactsDir, StrLedgerPath, strCommit: BuildCommit.StrCurrent);
 
         return StrJson(new
         {
@@ -472,7 +472,7 @@ public sealed class OdcTools
         {
             oResult = WebcamStandRun.Execute(
                 oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath,
-                strCommit: "mcp", oGripClearanceFit: oFit);
+                strCommit: BuildCommit.StrCurrent, oGripClearanceFit: oFit);
         }
         catch (Exception e) when (e is ArgumentException or ResolutionFloorException
             or GeometryValidationException)
@@ -635,7 +635,7 @@ public sealed class OdcTools
                 ScanBenchCameraPlateModel.FOuterZMm(oParams),
                 (float)voxelMm);
             return ScanBenchRun.ExecuteCameraPlate(
-                oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+                oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: BuildCommit.StrCurrent);
         });
     }
 
@@ -694,7 +694,7 @@ public sealed class OdcTools
                 ScanBenchPiPlateModel.FOuterZMm(oParams),
                 (float)voxelMm);
             return ScanBenchRun.ExecutePiPlate(
-                oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+                oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: BuildCommit.StrCurrent);
         });
     }
 
@@ -732,7 +732,7 @@ public sealed class OdcTools
                 ScanBenchFootModel.FOuterZMm(oParams),
                 (float)voxelMm);
             return ScanBenchRun.ExecuteFoot(
-                oParams, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+                oParams, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: BuildCommit.StrCurrent);
         });
     }
 
@@ -762,7 +762,7 @@ public sealed class OdcTools
                 ScanBenchWasherModel.FOuterZMm(oParams),
                 (float)voxelMm);
             return ScanBenchRun.ExecuteWasher(
-                oParams, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+                oParams, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: BuildCommit.StrCurrent);
         });
     }
 
@@ -805,7 +805,7 @@ public sealed class OdcTools
                 ModulePlateModel.FOuterZMm(oParams),
                 (float)voxelMm);
             return ModulePlateRun.Execute(
-                oParams, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: "mcp");
+                oParams, (float)voxelMm, StrArtifactsDir, StrLedgerPath, strCommit: BuildCommit.StrCurrent);
         });
     }
 
@@ -896,7 +896,7 @@ public sealed class OdcTools
 
             oResult = PrinterFitGaugeRun.Execute(
                 oParams, measuredFrom, (float)voxelMm, StrArtifactsDir, StrLedgerPath,
-                strCommit: "mcp");
+                strCommit: BuildCommit.StrCurrent);
         }
         catch (Exception e) when (e is ArgumentException or ResolutionFloorException
             or GeometryValidationException)
