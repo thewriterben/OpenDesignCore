@@ -1,9 +1,9 @@
-using System.Diagnostics;
 using System.Reflection;
 using OpenDesignCore;
 using OpenDesignCore.Data;
 using OpenDesignCore.Fit;
 using OpenDesignCore.Models;
+using OpenDesignCore.Provenance;
 using OpenDesignCore.Rendering;
 using OpenDesignCore.Runs;
 using OpenDesignCore.Verification;
@@ -84,7 +84,7 @@ if (args is ["run-enclosure", ..])
             fWallMm: fWallMm,
             strArtifactsDir: oOpts.GetValueOrDefault("artifacts", "artifacts"),
             strLedgerPath: oOpts.GetValueOrDefault("ledger", "ledger.db"),
-            strCommit: StrGitCommit());
+            strCommit: BuildCommit.StrCurrent);
 
         Console.WriteLine($"run {oResult.RunId}: PASS");
         Console.WriteLine($"  artifact   sha256:{oResult.ArtifactSha256}");
@@ -202,7 +202,7 @@ if (args is ["run-cradle", ..])
             fSplitFraction: fSplitFraction,
             strArtifactsDir: oOpts.GetValueOrDefault("artifacts", "artifacts"),
             strLedgerPath: oOpts.GetValueOrDefault("ledger", "ledger.db"),
-            strCommit: StrGitCommit());
+            strCommit: BuildCommit.StrCurrent);
 
         Console.WriteLine($"run {oResult.RunId}: PASS");
         Console.WriteLine($"  scan       sha256:{oResult.ScanSha256}");
@@ -345,7 +345,7 @@ if (args is ["compare", ..])
                 OReadings(aM.Length == 4 ? aM[3] : aM[2]), fAccuracy,
                 oOpts.GetValueOrDefault("artifacts", "artifacts"),
                 oOpts.GetValueOrDefault("ledger", "ledger.db"),
-                StrGitCommit(),
+                BuildCommit.StrCurrent,
                 strMaterial: strMaterial,
                 oMeasuredZLow: aM.Length == 4 ? OReadings(aM[2]) : null,
                 fNominalZLowMm: aM.Length == 4 ? fZLowNominal : 0f,
@@ -415,7 +415,7 @@ if (args is ["compare", ..])
                 strDesign, strScanPath!, eCmpUnits, fCmpVoxel,
                 oOpts.GetValueOrDefault("artifacts", "artifacts"),
                 oOpts.GetValueOrDefault("ledger", "ledger.db"),
-                StrGitCommit(),
+                BuildCommit.StrCurrent,
                 strScanMaterial,
                 eCmpOrigin,
                 oCmpScaleRef,
@@ -513,7 +513,7 @@ if (args is ["run-calibration-block", ..])
             oBlock, fBlockVoxel, fInstrAcc,
             oOpts.GetValueOrDefault("artifacts", "artifacts"),
             oOpts.GetValueOrDefault("ledger", "ledger.db"),
-            StrGitCommit());
+            BuildCommit.StrCurrent);
 
         Console.WriteLine($"run {oResult.RunId}: PASS  {CalibrationBlockModel.StrModelId}");
         Console.WriteLine(
@@ -589,7 +589,7 @@ if (args is ["run-lens-gauge", ..])
             oGauge, fGaugeVoxel,
             oOpts.GetValueOrDefault("artifacts", "artifacts"),
             oOpts.GetValueOrDefault("ledger", "ledger.db"),
-            StrGitCommit());
+            BuildCommit.StrCurrent);
 
         Console.WriteLine($"run {oResult.RunId}: PASS  {LensFitGaugeModel.StrModelId}");
         Console.WriteLine(
@@ -689,7 +689,7 @@ if (args is ["run-camera-mount", ..])
             oBoardFeatures, fMountTolMm, aAcceptUnverified,
             oOpts.GetValueOrDefault("artifacts", "artifacts"),
             oOpts.GetValueOrDefault("ledger", "ledger.db"),
-            StrGitCommit());
+            BuildCommit.StrCurrent);
 
         Console.WriteLine($"run {oResult.RunId}: PASS  {CameraMountModel.StrModelId}");
         Console.WriteLine(
@@ -769,7 +769,7 @@ if (args is ["run-sensor-node-enclosure", ..])
             SensorNodeEnclosureParams.ODefault(), fEncVoxelMm, oNodeFeatures, aNodeHoles, fEncTolMm, aEncAccept,
             oOpts.GetValueOrDefault("artifacts", "artifacts"),
             oOpts.GetValueOrDefault("ledger", "ledger.db"),
-            StrGitCommit());
+            BuildCommit.StrCurrent);
         Console.WriteLine($"PASS  {SensorNodeEnclosureModel.StrModelId} (voxel {fEncVoxelMm:F4} mm)");
         foreach (SensorNodeEnclosurePartResult o in new[] { oEnc.Base, oEnc.Lid })
         {
@@ -848,7 +848,7 @@ if (args is ["run-module-plate", ..])
             fPlateVoxelMm,
             oOpts.GetValueOrDefault("artifacts", "artifacts"),
             oOpts.GetValueOrDefault("ledger", "ledger.db"),
-            StrGitCommit());
+            BuildCommit.StrCurrent);
         Console.WriteLine($"PASS  {ModulePlateModel.StrModelId} (voxel {fPlateVoxelMm:F4} mm) for {oPlateBoard.PartId}");
         Console.WriteLine(
             $"  run {oPlate.RunId}  {oPlate.Geometry.BBoxXMm:F2} x {oPlate.Geometry.BBoxYMm:F2} x "
@@ -892,7 +892,7 @@ if (args is ["compensate", ..])
             oOpts.GetValueOrDefault("ledger", "ledger.db"),
             strComparison,
             fMaxSpread,
-            StrGitCommit());
+            BuildCommit.StrCurrent);
 
         CompensationProposal oProp = oResult.Proposal;
         Console.WriteLine($"run {oResult.RunId}: {oProp.Verdict}  (material: {oResult.Material}, "
@@ -1055,7 +1055,7 @@ if (args is ["verify-artifact", ..])
             strBlenderExe: strBlender,
             fVolumeTolPct: fVolTol,
             fBboxTolMm: fBboxTol,
-            strCommit: StrGitCommit());
+            strCommit: BuildCommit.StrCurrent);
 
         Console.WriteLine($"verification {oResult.VerificationRunId}: {(oResult.Passed ? "AGREES" : "DISAGREES")}  (Blender {oResult.Measurement.BlenderVersion})");
         foreach (ClaimCheck c in oResult.Claims)
@@ -1106,7 +1106,7 @@ if (args is ["render-thumbnail", ..])
             strLedgerPath: oOpts.GetValueOrDefault("ledger", "ledger.db"),
             nRunId: nRunId,
             strBlenderExe: strBlender,
-            strCommit: StrGitCommit());
+            strCommit: BuildCommit.StrCurrent);
 
         Console.WriteLine($"thumbnail {oThumb.ThumbnailRunId} of run {nRunId}  (Blender {oThumb.Settings.BlenderVersion})");
         Console.WriteLine($"  extent     {oThumb.Settings.ExtentX:F3} x {oThumb.Settings.ExtentY:F3} x {oThumb.Settings.ExtentZ:F3} mm");
@@ -1205,27 +1205,3 @@ if (args.Length > 0 && args[0] is not ("help" or "--help" or "-h"))
     return 2;
 }
 return 0;
-
-static string StrGitCommit()
-{
-    try
-    {
-        ProcessStartInfo oInfo = new("git", "rev-parse HEAD")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        using Process? oProc = Process.Start(oInfo);
-        if (oProc is null)
-            return "unknown";
-        string strOut = oProc.StandardOutput.ReadToEnd().Trim();
-        return oProc.WaitForExit(3000) && oProc.ExitCode == 0 && strOut.Length == 40
-            ? strOut
-            : "unknown";
-    }
-    catch (Exception)
-    {
-        return "unknown";
-    }
-}

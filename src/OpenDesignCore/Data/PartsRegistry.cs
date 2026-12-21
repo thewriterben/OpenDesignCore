@@ -790,6 +790,6 @@ public static class GitHead
         }
     }
 
-    private static string? StrIfSha(string s)
+    internal static string? StrIfSha(string s)
         => s.Length == 40 && s.All(Uri.IsHexDigit) ? s.ToLowerInvariant() : null;
 }

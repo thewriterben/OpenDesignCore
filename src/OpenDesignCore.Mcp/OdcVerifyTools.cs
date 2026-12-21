@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Globalization;
 using ModelContextProtocol.Server;
+using OpenDesignCore.Provenance;
 using OpenDesignCore.Verification;
 
 namespace OpenDesignCore.Mcp;
@@ -79,7 +80,7 @@ public sealed class OdcVerifyTools
         {
             oResult = BlenderCrossCheck.Execute(
                 OdcTools.StrArtifactsDir, OdcTools.StrLedgerPath, runId,
-                oCfg.BlenderExe, oCfg.VolumeTolPct, oCfg.BboxTolMm, strCommit: "mcp",
+                oCfg.BlenderExe, oCfg.VolumeTolPct, oCfg.BboxTolMm, strCommit: BuildCommit.StrCurrent,
                 strTolSource: BlenderCrossCheck.StrDeclaredByOperator);
         }
         catch (CrossCheckException ex)
