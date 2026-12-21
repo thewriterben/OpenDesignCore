@@ -37,9 +37,9 @@ public static class CradleModel
     public static Voxels VoxBuild(Library oLib, Mesh mshScan, CradleParams oParams, float fVoxelSizeMm)
     {
         if (oParams.ClearanceMm < 0 || oParams.WallMm <= 0)
-            throw new ArgumentException("ClearanceMm must be >= 0 and WallMm > 0.");
+            throw new ArgumentException("The clearance must be >= 0 and the wall > 0 (--clearance-mm and --wall-mm; clearanceMm and wallMm over MCP).");
         if (oParams.SplitFraction is <= 0 or >= 1)
-            throw new ArgumentException("SplitFraction must be between 0 and 1 exclusive.");
+            throw new ArgumentException("The split fraction (--split; splitFraction over MCP) must be between 0 and 1 exclusive.");
 
         float fFloor = FResolutionFloorMm(oParams.WallMm, oParams.ClearanceMm);
         if (fVoxelSizeMm > fFloor)
@@ -79,7 +79,7 @@ public static class CradleModel
         {
             throw new GeometryValidationException(
                 $"{StrModelId}: split fraction {oParams.SplitFraction} leaves a " +
-                $"{fBlockZ:F2} mm block — nothing to hold the part. Raise --split.");
+                $"{fBlockZ:F2} mm block — nothing to hold the part. Raise the split fraction (--split; splitFraction over MCP).");
         }
 
         Voxels voxBlock = new(Utils.mshCreateCube(

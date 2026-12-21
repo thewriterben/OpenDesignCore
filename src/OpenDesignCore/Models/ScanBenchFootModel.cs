@@ -202,13 +202,13 @@ public static class ScanBenchFootModel
         if (!(p.HoleClearanceMm > 0))
         {
             throw new ArgumentException(
-                $"{StrModelId}: HoleClearanceMm must be > 0. A slot exactly the screw's size is "
+                $"{StrModelId}: holeClearanceMm must be > 0. A slot exactly the screw's size is "
                 + "a press fit, and the foot has to slide on its screws.");
         }
         if (!(p.SlotTravelMm > 0))
         {
             throw new ArgumentException(
-                $"{StrModelId}: SlotTravelMm must be > 0. With no travel the holes are round and "
+                $"{StrModelId}: slotTravelMm must be > 0. With no travel the holes are round and "
                 + "the fourth foot cannot be lowered to stop the frame rocking.");
         }
         if (!(FSlotSideLandMm(p) > 0))
@@ -220,7 +220,7 @@ public static class ScanBenchFootModel
         if (!(p.SlotLowMm >= FSlotWidthMm(p) / 2f))
         {
             throw new ArgumentException(
-                $"{StrModelId}: SlotLowMm {p.SlotLowMm} mm is less than half the slot's width, "
+                $"{StrModelId}: slotLowMm {p.SlotLowMm} mm is less than half the slot's width, "
                 + $"{FSlotWidthMm(p) / 2f} mm. The slot would cut into the sole.");
         }
         if (!(FSlotTopLandMm(p) > 0))

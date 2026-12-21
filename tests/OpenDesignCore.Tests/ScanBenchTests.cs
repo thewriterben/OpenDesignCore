@@ -665,13 +665,13 @@ public sealed class ScanBenchTests(ITestOutputHelper oOutput) : IDisposable
     {
         // The clearance is a fit record's figure. Zero is a press fit nobody
         // asked for, and NaN passes every `<=` test there is.
-        Assert.Contains("HoleClearanceMm", Assert.Throws<ArgumentException>(
+        Assert.Contains("holeClearanceMm must be > 0", Assert.Throws<ArgumentException>(
             () => ORun(OCameraPlateTestValues() with { HoleClearanceMm = fClearanceMm }, 0.5f)).Message);
-        Assert.Contains("HoleClearanceMm", Assert.Throws<ArgumentException>(
+        Assert.Contains("holeClearanceMm must be > 0", Assert.Throws<ArgumentException>(
             () => ORun(OPiPlateTestValues() with { HoleClearanceMm = fClearanceMm }, 0.5f)).Message);
-        Assert.Contains("HoleClearanceMm", Assert.Throws<ArgumentException>(
+        Assert.Contains("holeClearanceMm must be > 0", Assert.Throws<ArgumentException>(
             () => ORun(OFootTestValues() with { HoleClearanceMm = fClearanceMm }, 0.5f)).Message);
-        Assert.Contains("HoleClearanceMm", Assert.Throws<ArgumentException>(
+        Assert.Contains("holeClearanceMm must be > 0", Assert.Throws<ArgumentException>(
             () => ORun(OWasherTestValues() with { HoleClearanceMm = fClearanceMm }, 0.5f)).Message);
     }
 

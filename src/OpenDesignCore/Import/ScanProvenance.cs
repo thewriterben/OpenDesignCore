@@ -153,7 +153,8 @@ public static class ScanProvenance
             case EScanOrigin.Photogrammetry when oScaleRef.SpanFileUnits is null:
                 throw new ImportValidationException(
                     "A photogrammetry scale reference must also say what it spans in the mesh " +
-                    "file's own coordinates (--scale-ref-span), because that span and the known " +
+                    "file's own coordinates (--scale-ref-span; scaleReferenceSpan over MCP), " +
+                    "because that span and the known " +
                     "length are what *determine* this mesh's scale — they are not a description " +
                     "of it (ADR-0020). Without the span the reference asserts a size nothing in " +
                     "the pipeline ever uses, which reads as rigour and is not.");

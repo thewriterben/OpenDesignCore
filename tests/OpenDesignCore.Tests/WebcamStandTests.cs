@@ -279,7 +279,7 @@ public sealed class WebcamStandTests(ITestOutputHelper oOutput) : IDisposable
     {
         ArgumentException e = Assert.Throws<ArgumentException>(
             () => ORun(OTestValues() with { GripClearanceMm = fClearanceMm }));
-        Assert.Contains("GripClearanceMm", e.Message);
+        Assert.Contains("gripClearanceMm must be > 0", e.Message);
     }
 
     [Fact]

@@ -252,7 +252,7 @@ public static class WebcamStandModel
         if (!(p.GripClearanceMm > 0))
         {
             throw new ArgumentException(
-                $"{StrModelId}: GripClearanceMm must be > 0. A notch exactly as wide as the "
+                $"{StrModelId}: gripClearanceMm must be > 0. A notch exactly as wide as the "
                 + "clip is a press fit, which this model does not claim to make.");
         }
         if (!(p.RailThicknessMm > 0) || !(p.RailHeightMm > 0) || !(p.CheekWidthMm > 0)
@@ -263,7 +263,7 @@ public static class WebcamStandModel
                 + "thickness and width must be > 0.");
         }
         if (!(p.BaseFrontMm >= 0) || !(p.BaseBackMm >= 0))
-            throw new ArgumentException($"{StrModelId}: BaseFrontMm and BaseBackMm must be >= 0.");
+            throw new ArgumentException($"{StrModelId}: baseFrontMm and baseBackMm must be >= 0.");
 
         if (p.ClipMinGripMm > p.ClipMaxGripMm)
         {
@@ -277,7 +277,7 @@ public static class WebcamStandModel
         if (p.RailThicknessMm < p.ClipMinGripMm || p.RailThicknessMm > p.ClipMaxGripMm)
         {
             throw new ArgumentException(
-                $"{StrModelId}: RailThicknessMm {p.RailThicknessMm} mm is outside the clip's "
+                $"{StrModelId}: railThicknessMm {p.RailThicknessMm} mm is outside the clip's "
                 + $"measured grip range, {p.ClipMinGripMm} to {p.ClipMaxGripMm} mm. The clip "
                 + "would not hold on it, or would not open over it.");
         }
@@ -294,7 +294,7 @@ public static class WebcamStandModel
         if (p.BaseWidthMm < FMastWidthMm(p))
         {
             throw new ArgumentException(
-                $"{StrModelId}: BaseWidthMm {p.BaseWidthMm} mm is narrower than the mast, "
+                $"{StrModelId}: baseWidthMm {p.BaseWidthMm} mm is narrower than the mast, "
                 + $"{FMastWidthMm(p)} mm (clip + 2 clearances + 2 cheeks).");
         }
     }

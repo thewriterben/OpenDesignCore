@@ -16,6 +16,7 @@ public sealed class McpVerifyToolsTests : IDisposable
     private readonly Dictionary<string, string?> _oPrev = new[]
     {
         "ODC_ROOT", VerifyConfig.StrEnvBlender, VerifyConfig.StrEnvVolumeTolPct, VerifyConfig.StrEnvBboxTolMm,
+        OpenDesignCore.Data.PartsRegistry.StrEnvVar,
     }.ToDictionary(s => s, Environment.GetEnvironmentVariable);
 
     public void Dispose()
@@ -97,6 +98,56 @@ public sealed class McpVerifyToolsTests : IDisposable
         Environment.SetEnvironmentVariable(VerifyConfig.StrEnvVolumeTolPct, "1.0");
         McpGuardException ex = Assert.Throws<McpGuardException>(() => OdcVerifyTools.VerifyArtifact(long.MaxValue));
         Assert.Contains("not found", ex.Message);
+    }
+
+    /// <summary>
+    /// A module plate run is one verify_artifact checks, as its description
+    /// now says. Blender is a stub that prints a fixed measurement, so this
+    /// shows the run is read and its claims laid out, not that they agree.
+    /// The stub is a .cmd file: CI runs on Windows, as does this PC.
+    /// </summary>
+    [Fact]
+    public void ModulePlateRun_IsReadAndItsClaimsLaidOut()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string strRoot = Directory.CreateTempSubdirectory("odc-verify-plate").FullName;
+        try
+        {
+            Environment.SetEnvironmentVariable("ODC_ROOT", strRoot);
+            string strParts = Path.Combine(strRoot, "parts");
+            TestRegistry.StrWriteEntry(
+                strParts, "electronic", "test-board.json", ModulePlateTests.OTestRecord().ToJsonString());
+            Environment.SetEnvironmentVariable(OpenDesignCore.Data.PartsRegistry.StrEnvVar, strParts);
+
+            using JsonDocument oRun = JsonDocument.Parse(OdcTools.RunModulePlate(
+                ModulePlateTests.StrTestId, plateThicknessMm: 3, marginMm: 2, postHeightMm: 5,
+                postDiameterMm: 8, screwDiameterMm: 3, holeClearanceMm: 0.5, voxelMm: 0.5));
+            long nRunId = oRun.RootElement.GetProperty("run_id").GetInt64();
+
+            string strStub = Path.Combine(strRoot, "blender-stub.cmd");
+            File.WriteAllText(strStub,
+                "@echo off\r\necho __ODC_RESULT__{\"blender\":\"stub\",\"vertices\":8,\"faces\":12," +
+                "\"bbox_mm\":{\"x\":1,\"y\":1,\"z\":1},\"volume_cubic_mm\":1," +
+                "\"non_manifold_edges\":0,\"boundary_edges\":0}\r\n");
+            Environment.SetEnvironmentVariable(VerifyConfig.StrEnvBlender, strStub);
+            Environment.SetEnvironmentVariable(VerifyConfig.StrEnvVolumeTolPct, "1.0");
+            Environment.SetEnvironmentVariable(VerifyConfig.StrEnvBboxTolMm, null);
+
+            using JsonDocument oDoc = JsonDocument.Parse(OdcVerifyTools.VerifyArtifact(nRunId));
+            JsonElement r = oDoc.RootElement;
+            Assert.Equal(nRunId, r.GetProperty("run_id").GetInt64());
+            Assert.Equal("stub", r.GetProperty("blender_version").GetString());
+            Assert.True(r.GetProperty("watertight").GetBoolean());
+            JsonElement[] aClaims = [.. r.GetProperty("claims").EnumerateArray()];
+            Assert.NotEmpty(aClaims);
+            Assert.All(aClaims, c => Assert.True(c.GetProperty("sidecar").GetDouble() > 0));
+            // The stub's 1 mm cube is not the plate: the check says so.
+            Assert.False(r.GetProperty("passed").GetBoolean());
+        }
+        finally
+        {
+            Directory.Delete(strRoot, recursive: true);
+        }
     }
 
     /// <summary>
