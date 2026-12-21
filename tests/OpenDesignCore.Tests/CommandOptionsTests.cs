@@ -430,8 +430,8 @@ public sealed partial class CommandOptionsTests : IDisposable
     /// looks for the call). It does not show that the value reaches the model,
     /// nor that every path through the block reads the name: <c>compare</c>
     /// declares the options of both its forms, and each form reads its own.
-    /// The three such cases a review found are refused by the command and
-    /// tested below; ADR-0030 lists the ones that are not.
+    /// The cases found so far of an option given on a path that does not read
+    /// it are refused by the command and tested below; ADR-0030 lists them.
     /// </remarks>
     [Fact]
     public void EveryDeclaredOption_IsReadByItsCommand_AndNothingElseIs()
@@ -631,6 +631,144 @@ public sealed partial class CommandOptionsTests : IDisposable
         Assert.True(nExit == 1, $"exit {nExit}, stderr: {strError}");
         Assert.DoesNotContain("Nothing was run", strError);
     }
+
+    /// <summary>
+    /// A comparison records one accuracy. Until 2026-12-21 the instrument's was
+    /// used whenever it was given and the scan's was dropped, on either form
+    /// (measured), so a caller could read a verdict made with the other figure.
+    /// </summary>
+    [Theory]
+    [InlineData("measured")]
+    [InlineData("scan")]
+    public void Compare_RefusesASecondAccuracy(string strForm)
+    {
+        string[] aLine = [.. ACompareWithNoDesign(strForm), "--scan-accuracy-mm", "0.5"];
+        if (strForm == "scan")
+            aLine = [.. aLine, "--instrument-accuracy-mm", "0.02"];
+
+        AssertRefusedAsUnused("--scan-accuracy-mm is given with --instrument-accuracy-mm", aLine);
+    }
+
+    /// <summary>
+    /// Either accuracy alone is read, whichever form the line takes, so
+    /// neither is refused: the line fails on the design that is not there.
+    /// </summary>
+    [Theory]
+    [InlineData("measured", "--instrument-accuracy-mm")]
+    [InlineData("measured", "--scan-accuracy-mm")]
+    [InlineData("scan", "--instrument-accuracy-mm")]
+    [InlineData("scan", "--scan-accuracy-mm")]
+    public void Compare_WithOneAccuracy_IsNotRefused(string strForm, string strAccuracy)
+    {
+        string[] aLine = strForm == "measured"
+            ? [.. AMeasuredWithNoDesign("39.86x59.79x25.10"), strAccuracy, "0.5"]
+            : [.. ACompareWithNoDesign("scan"), strAccuracy, "0.5"];
+
+        (int nExit, _, string strError) = CommandLineRunner.Run(aLine);
+
+        Assert.True(nExit == 1, $"exit {nExit}, stderr: {strError}");
+        Assert.Contains("no-such-design.stl", strError);
+    }
+
+    /// <summary>
+    /// The shelf's nominal height separates the two Z readings of a stepped
+    /// block. With three dimensions there is one Z reading and nothing to
+    /// separate: until 2026-12-21 the height was dropped (measured). Zero is a
+    /// value given like any other.
+    /// </summary>
+    [Theory]
+    [InlineData("4")]
+    [InlineData("0")]
+    public void Compare_RefusesAShelfHeight_WithThreeDimensions(string strHeight) =>
+        AssertRefusedAsUnused(
+            "--nominal-step-z-mm is given with three measured dimensions, which do not use it",
+            [.. AMeasuredWithNoDesign("39.86x59.79x25.10"), "--nominal-step-z-mm", strHeight]);
+
+    /// <summary>
+    /// The count of dimensions decides, not the count of readings: a dimension
+    /// may hold several, and three dimensions of two readings each are three.
+    /// </summary>
+    [Fact]
+    public void Compare_CountsDimensions_NotReadings() =>
+        AssertRefusedAsUnused(
+            "--nominal-step-z-mm is given with three measured dimensions, which do not use it",
+            [.. AMeasuredWithNoDesign("39.86,39.88x59.79,59.80x25.10,25.11"), "--nominal-step-z-mm", "4"]);
+
+    /// <summary>
+    /// Everything the proposal reads and the calculation does not. Until
+    /// 2026-12-21 a line with one of these and no profile recorded its
+    /// compensation, sent nothing and did not say so (measured).
+    /// </summary>
+    [Theory]
+    [InlineData("--machines", "machines.json")]
+    [InlineData("--machine-id", "k2-plus")]
+    [InlineData("--gcode", "part.gcode")]
+    [InlineData("--studio", "http://localhost:1")]
+    public void Compensate_RefusesAProposalsOption_WithNoProfile(string strOption, string strValue) =>
+        AssertRefusedAsUnused(
+            $"{strOption} is given without --propose-to-profile, so it would not be used",
+            [.. ACompensateWithNoComparison(), strOption, strValue]);
+
+    /// <summary>
+    /// With a profile named, and with none of the four, the line is not
+    /// refused: it fails on the comparison that is not in the store.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Compensate_WithTheOptionsItsLineUses_IsNotRefused(bool bPropose)
+    {
+        string[] aPropose =
+        [
+            "--propose-to-profile", "pla", "--machines", "machines.json", "--machine-id", "k2-plus",
+            "--gcode", "part.gcode", "--studio", "http://localhost:1",
+        ];
+
+        (int nExit, _, string strError) = CommandLineRunner.Run(
+            [.. ACompensateWithNoComparison(), .. bPropose ? aPropose : []]);
+
+        Assert.True(nExit == 1, $"exit {nExit}, stderr: {strError}");
+        Assert.StartsWith("No comparison record 000000000000", strError);
+    }
+
+    /// <summary>
+    /// An offline handoff contacts no studio, so an address beside
+    /// <c>--offline</c> named one the handoff never reached: until 2026-12-21
+    /// it was dropped (measured). Refused before the stage folder is made.
+    /// </summary>
+    [Fact]
+    public void Handoff_Offline_RefusesAStudio() =>
+        AssertRefusedAsUnused(
+            "--studio is given with --offline, which does not use it",
+            [
+                "handoff", "--run", "1", "--stage", Path.Combine(_strTempDir, "stage"),
+                "--offline", "--studio", "http://localhost:1",
+                "--artifacts", Path.Combine(_strTempDir, "artifacts"), "--ledger", Path.Combine(_strTempDir, "ledger.db"),
+            ]);
+
+    private void AssertRefusedAsUnused(string strExpected, string[] aLine)
+    {
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(aLine);
+
+        Assert.True(nExit == 2, $"exit {nExit}, stderr: {strError}");
+        Assert.StartsWith(strExpected, strError);
+        Assert.EndsWith("Nothing was run: an option the command would not use is refused, not ignored.", strError.TrimEnd());
+        Assert.Equal("", strOut);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_strTempDir));
+    }
+
+    private string[] AMeasuredWithNoDesign(string strMeasured) =>
+    [
+        "compare", "--design", Path.Combine(_strTempDir, "no-such-design.stl"), "--units", "mm",
+        "--voxel-mm", "0.2", "--material", "pla", "--measured", strMeasured,
+        "--artifacts", Path.Combine(_strTempDir, "artifacts"), "--ledger", Path.Combine(_strTempDir, "ledger.db"),
+    ];
+
+    private string[] ACompensateWithNoComparison() =>
+    [
+        "compensate", "--comparison", new string('0', 64), "--max-axis-spread-pct", "0.15",
+        "--artifacts", Path.Combine(_strTempDir, "artifacts"), "--ledger", Path.Combine(_strTempDir, "ledger.db"),
+    ];
 
     private string[] ACompareWithNoDesign(string strForm, string strOrigin = "metrology-scan") =>
     [

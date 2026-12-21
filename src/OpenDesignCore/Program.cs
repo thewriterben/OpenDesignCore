@@ -260,6 +260,16 @@ if (args is ["compare", ..])
     {
         return 2;
     }
+    // One accuracy is recorded, and it decides whether a deviation is real.
+    // Either name is read on either form, so neither is wrong by itself.
+    if (oOpts.ContainsKey("instrument-accuracy-mm") && oRead.BRefusedAsUnused(
+            Console.Error,
+            "is given with --instrument-accuracy-mm, which would be used in its place: a "
+            + "comparison takes one accuracy, so give only the figure for what this one was measured with.",
+            "scan-accuracy-mm"))
+    {
+        return 2;
+    }
 
     if (!oOpts.TryGetValue("units", out string? strUnitsArg)
         || !Enum.TryParse(strUnitsArg, ignoreCase: true, out PicoGK.Mesh.EStlUnit eCmpUnits)
@@ -313,6 +323,17 @@ if (args is ["compare", ..])
         if (bHasMeasured)
         {
             float[][] aM = CompareRun.AParseMeasured(strMeasured!);
+            // Asked here and not with the other unused options above, because
+            // the number of dimensions is known only once they are parsed.
+            if (aM.Length == 3 && oRead.BRefusedAsUnused(
+                    Console.Error,
+                    "is given with three measured dimensions, which do not use it: it is the shelf's "
+                    + "nominal height, for --measured <X>x<Y>x<Zlow>x<Zhigh>.",
+                    "nominal-step-z-mm"))
+            {
+                return 2;
+            }
+
             // Four readings: X, Y, then the shelf and the tall face. The
             // nominal shelf height must be declared, because the design STL
             // knows its overall height but not where the step was put.
@@ -876,6 +897,14 @@ if (args is ["compensate", ..])
             + "recorded measurement, not a fresh calculation.");
         return 2;
     }
+    if (!oOpts.ContainsKey("propose-to-profile") && oRead.BRefusedAsUnused(
+            Console.Error,
+            "is given without --propose-to-profile, so it would not be used: it is read only when "
+            + "a proposal is sent to the studio.",
+            "machines", "machine-id", "gcode", "studio"))
+    {
+        return 2;
+    }
     NumberOptions oNumbers = new(oOpts);
     double fMaxSpread = oNumbers.FDoubleRequired(
         "max-axis-spread-pct",
@@ -985,6 +1014,13 @@ if (args is ["handoff", ..])
         Console.Error.WriteLine("--stage <dir> is required (the slicing workspace to copy the artifact into).");
         return 2;
     }
+    if (oRead.BFlag("offline") && oRead.BRefusedAsUnused(
+            Console.Error,
+            "is given with --offline, which does not use it: an offline handoff contacts no studio.",
+            "studio"))
+    {
+        return 2;
+    }
 
     try
     {
@@ -1011,9 +1047,11 @@ if (args is ["handoff", ..])
     catch (StudioUnreachableException e)
     {
         // The handoff states the fact; the advice is this route's, where
-        // --offline is an option the caller can give (ADR-0033).
+        // --offline is an option the caller can give (ADR-0033). It names
+        // the options an offline handoff refuses, so the rerun is not refused.
         Console.Error.WriteLine(
-            e.Message + " Start studio-core, or rerun with --offline to record a staged-offline handoff.");
+            e.Message + " Start studio-core, or rerun with --offline, and without --studio, --upload "
+            + "or --print, to record a staged-offline handoff.");
         return 1;
     }
     catch (HandoffException e)
@@ -1183,11 +1221,11 @@ Console.WriteLine("                              [--filament-ref <catalog>:<data
 Console.WriteLine("                              [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("       OpenDesignCore compensate --comparison <sha256> --max-axis-spread-pct <v>");
 Console.WriteLine("                                 [--propose-to-profile <key> --machines <path> --machine-id <id>");
-Console.WriteLine("                                  [--gcode <file the part was printed from>]]");
-Console.WriteLine("                                 [--studio <url>] [--artifacts <dir>] [--ledger <path>]");
-Console.WriteLine("       OpenDesignCore handoff --run <id> --stage <dir> [--studio <url>]");
-Console.WriteLine("                              [--upload <gcode>] [--print <gcode>]");
-Console.WriteLine("                              [--offline] [--artifacts <dir>] [--ledger <path>]");
+Console.WriteLine("                                  [--gcode <file the part was printed from>] [--studio <url>]]");
+Console.WriteLine("                                 [--artifacts <dir>] [--ledger <path>]");
+Console.WriteLine("       OpenDesignCore handoff --run <id> --stage <dir>");
+Console.WriteLine("                              ([--studio <url>] [--upload <gcode>] [--print <gcode>] | --offline)");
+Console.WriteLine("                              [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("       OpenDesignCore verify-artifact --run <id> --volume-tol-pct <v> [--blender <exe>]");
 Console.WriteLine("                                      [--bbox-tol-mm <v>] [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("       OpenDesignCore render-thumbnail --run <id> [--blender <exe>]");
@@ -1202,7 +1240,11 @@ Console.WriteLine("A command reads only the options listed for it here. An optio
 Console.WriteLine("option given twice, an option with no value and a word that is no option are each");
 Console.WriteLine("refused with exit code 2, before anything is run. A value does not begin with --.");
 Console.WriteLine("compare takes the options of one form: --scan-origin, --scale-ref and --scale-ref-span");
-Console.WriteLine("go with --scan, --nominal-step-z-mm with --measured. --scale-ref-span needs --scale-ref.");
+Console.WriteLine("go with --scan, --nominal-step-z-mm with four dimensions given to --measured. It takes");
+Console.WriteLine("one accuracy, --instrument-accuracy-mm or --scan-accuracy-mm, and reads either on both");
+Console.WriteLine("forms. --scale-ref-span needs --scale-ref.");
+Console.WriteLine("compensate takes --machines, --machine-id, --gcode and --studio only with");
+Console.WriteLine("--propose-to-profile. handoff --offline takes no --studio, --upload or --print.");
 
 // Reached with no arguments, and also when args[0] is not one of the
 // commands above. Until 2026-12-20 a misspelt command returned 0 like a
