@@ -95,6 +95,12 @@ jobs:
             exit 1
           fi
 
+      # One page is left out: a landscape-survey review cited in
+      # wiki/sources/ai-cad-mcp-landscape-2026-09.md. It timed out here on
+      # 2026-12-20 and 2026-12-21 while every other link resolved. It is
+      # background reading and grounds no value in data/. If it goes away
+      # for good, this job will not say so. The pattern is that one page:
+      # any other link to the site is still checked.
       - name: Check citation and documentation links
         uses: lycheeverse/lychee-action@f796c8b7d468feb9b8c0a46da3fac0af6874d374 # v2.2.0
         with:
@@ -107,6 +113,7 @@ jobs:
             --timeout 30
             --max-retries 3
             --retry-wait-time 5
+            --exclude '^https://chatforest\.com/reviews/cad-3d-modeling-mcp-servers/$'
             --exclude-path external
             --exclude-path .git
             --exclude-path OpenPartsCore
