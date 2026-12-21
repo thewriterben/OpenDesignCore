@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -179,6 +180,115 @@ public sealed class StudioAddressTests : IDisposable
     {
         McpGuardException oEx = Assert.Throws<McpGuardException>(() => StudioConfig.StrFrom(strValue));
         Assert.Contains(StudioConfig.StrEnvStudioUrl, oEx.Message);
+    }
+
+    /// <summary>
+    /// What an MCP caller reads when the studio is down (ADR-0033). Until
+    /// 2026-12-21 the tool passed on the handoff's own sentence, which ended
+    /// "rerun with --offline to record a staged-offline handoff": advice for
+    /// a command line, given to a caller whose tool has no such argument.
+    /// The address is one nothing listens on.
+    /// </summary>
+    [Fact]
+    public async Task AnUnreachableStudioIsReportedToAnMcpCallerWithItsOwnAdvice_NotTheCommandLines()
+    {
+        long nRunId = NSeedRun();
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strRoot);
+        Environment.SetEnvironmentVariable(StrEnvStudioUrl, "http://127.0.0.1:1");
+
+        (McpClient oClient, Task oServerTask, CancellationTokenSource oCts) =
+            await McpProtocolTests.OConnectAsync(bVerify: false);
+        try
+        {
+            CallToolResult oResult = await oClient.CallToolAsync("handoff_to_studio", new Dictionary<string, object?>
+            {
+                ["runId"] = nRunId,
+                ["stageDir"] = "stage",
+            });
+            string strText = string.Join("\n", oResult.Content.OfType<TextContentBlock>().Select(c => c.Text));
+
+            Assert.True(oResult.IsError, "A handoff to a studio that is not there was not an error:\n" + strText);
+            string strStaged = Assert.Single(Directory.GetFiles(Path.Combine(_strRoot, "stage"), "*.stl"));
+            Assert.Contains("AdvancedStudio unreachable at http://127.0.0.1:1 (", strText);
+            Assert.EndsWith(
+                $"The STL and its sidecar are staged at {strStaged}, " +
+                "but no handoff was recorded and nothing was proposed. " +
+                "The operator starts studio-core; this tool has no offline mode. " +
+                "Call again when the studio answers.",
+                strText);
+            Assert.DoesNotContain("--offline", strText);
+            Assert.DoesNotContain("rerun", strText);
+
+            using Ledger oLedger = new(Path.Combine(_strRoot, "ledger.db"));
+            Assert.Empty(oLedger.AHandoffs());
+        }
+        finally
+        {
+            await oClient.DisposeAsync();
+            oCts.Cancel();
+            try { await oServerTask; } catch (OperationCanceledException) { }
+        }
+    }
+
+    /// <summary>
+    /// The same failure on the command line keeps the hint it had: there
+    /// <c>--offline</c> is an option the caller can give (ADR-0033).
+    /// </summary>
+    [Fact]
+    public void AnUnreachableStudioOnTheCommandLineKeepsItsOfflineHint()
+    {
+        long nRunId = NSeedRun();
+        string strStage = Path.Combine(_strRoot, "stage");
+
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(
+            "handoff", "--run", nRunId.ToString(CultureInfo.InvariantCulture),
+            "--stage", strStage,
+            "--studio", "http://127.0.0.1:1",
+            "--artifacts", Path.Combine(_strRoot, "artifacts"),
+            "--ledger", Path.Combine(_strRoot, "ledger.db"));
+
+        Assert.Equal(1, nExit);
+        Assert.Equal("", strOut);
+        string strStaged = Assert.Single(Directory.GetFiles(strStage, "*.stl"));
+        string strLine = strError.TrimEnd();
+        Assert.StartsWith("AdvancedStudio unreachable at http://127.0.0.1:1 (", strLine);
+        Assert.EndsWith(
+            $"The STL and its sidecar are staged at {strStaged}, " +
+            "but no handoff was recorded and nothing was proposed. " +
+            "Start studio-core, or rerun with --offline to record a staged-offline handoff.",
+            strLine);
+        Assert.DoesNotContain("\n", strLine);
+        Assert.DoesNotContain("this tool", strLine);
+    }
+
+    /// <summary>
+    /// The command line passes <c>--studio</c> on as typed; the MCP route
+    /// checks its address when it reads it. An address that is not http is
+    /// one line saying what was left, with no hint to start a studio
+    /// (ADR-0033). Until 2026-12-21 it left as an exception the handoff
+    /// command did not catch.
+    /// </summary>
+    [Fact]
+    public void AStudioAddressThatIsNotHttpOnTheCommandLineIsOneLineSayingWhatWasLeft()
+    {
+        long nRunId = NSeedRun();
+        string strStage = Path.Combine(_strRoot, "stage");
+
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(
+            "handoff", "--run", nRunId.ToString(CultureInfo.InvariantCulture),
+            "--stage", strStage,
+            "--studio", "localhost:8770",
+            "--artifacts", Path.Combine(_strRoot, "artifacts"),
+            "--ledger", Path.Combine(_strRoot, "ledger.db"));
+
+        Assert.Equal(1, nExit);
+        Assert.Equal("", strOut);
+        string strStaged = Assert.Single(Directory.GetFiles(strStage, "*.stl"));
+        Assert.Equal(
+            "The studio address 'localhost:8770' is not an absolute http or https address. " +
+            $"The STL and its sidecar are staged at {strStaged}, " +
+            "but no handoff was recorded and nothing was proposed.",
+            strError.TrimEnd());
     }
 
     [Fact]

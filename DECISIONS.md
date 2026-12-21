@@ -1039,3 +1039,86 @@ Measured with this change, with one Release build made in a checkout at `3b8349b
 - A repository whose commits are not 40 characters. `GitHead.StrIfSha`, the rule the parts registry's commit already goes by, takes 40 hex characters, so a 64-character commit after the plus sign is recorded as `unknown` (a test row holds that). What the SDK stamps in a SHA-256 repository was not read.
 
 **Consequences.** A sidecar from the MCP route no longer says `mcp`, so the provenance hash of a run made through the server differs from the hash the same run got from an older build; the artifact's hash does not. Sidecars already in a store are not rewritten, and the ones from the MCP route keep the word. A command line run started outside the checkout, which used to record `unknown` or another repository's commit, now records the build's, and one started inside it records what it did before when the build is current. No code in this repository reads a sidecar's `commit` to decide anything. A build made outside a checkout records `unknown` on both routes, where the command line used to record whatever git reported in the shell's folder.
+
+## ADR-0033 - The MCP server refuses a row limit it will not honour, and a failed handoff says what it left behind
+
+**Date:** 2026-12-21
+**Status:** accepted.
+
+**Context.** Three places where a call was changed, or its caller misdirected, without the reply saying so.
+
+*The row limit.* `list_runs` described its argument as "Maximum rows to return (default 20)." and passed it through `Math.Clamp(limit, 1, 200)`. Measured on `main` at `589a4d20`, over stdio, against a ledger of 205 runs (ids 1 to 205):
+
+| `limit` sent | Rows returned | First id | Reply length | Marked an error |
+|---|---|---|---|---|
+| none | 20 | 186 | 5,821 | no |
+| 0 | 1 | 205 | 292 | no |
+| -5 | 1 | 205 | 292 | no |
+| 1 | 1 | 205 | 292 | no |
+| 200 | 200 | 6 | 58,103 | no |
+| 201 | 200 | 6 | 58,103 | no |
+| 500 | 200 | 6 | 58,103 | no |
+
+A caller that sent 500 got 200 runs and nothing that said five were left out; a caller that sent 0 got one. The reply is a bare array, so it has no place to say the limit was changed. `McpGuard`'s own comment says of its limits that they "are refusals, not clamps"; this one was a clamp, written in the tool and not in the guard.
+
+*The advice.* `handoff_to_studio` calls `StudioHandoff.Execute` and passes a `HandoffException`'s message to the caller. When the studio did not answer, that message ended "Start studio-core, or rerun with --offline to record a staged-offline handoff." The tool has three arguments, `runId`, `stageDir` and `gcodeFilename`, and always passes `bOffline: false`. So an MCP caller was told to use an option it cannot give.
+
+*The staged files.* `Execute` copies the STL and its sidecar into the staging folder before it contacts the studio, and writes the handoff row last. Every failure in between leaves the two files in place and no row in the ledger, and no failure message said either.
+
+Writing tests for the third point showed that the proposal step could fail in ways that were not a `HandoffException` at all, which is the only type the handoff code on either route catches. Measured on `main` at `589a4d20` with the tests' in-process stub studio answering `POST /api/propose`:
+
+- `200` with `{}`: a `KeyNotFoundException`.
+- `200` with `{"confirmation_id":7}` or `[]`: an `InvalidOperationException`.
+- `200` with an empty body or the word `accepted`: a `JsonReaderException`.
+- `200` with `{"confirmation_id":""}`: no exception. The handoff was recorded with an empty proposal id.
+- The connection closed with no answer: an `HttpRequestException`.
+
+In each of those the request had been sent, so the studio may hold a proposal this side has no id for.
+
+**Options.**
+
+For the limit:
+1. Keep the clamp and state it in the description. The reply still does not say when it happened.
+2. Clamp and report it in the reply. The reply stops being a bare array, which breaks every caller that reads it.
+3. Refuse a limit outside the range.
+
+For the advice:
+1. One sentence worded to fit both routes. It can name neither `--offline` nor the tool, so it helps neither caller.
+2. The handoff states the fact as its own exception type, and each route adds its own sentence.
+3. The MCP tool edits the command line's text out of the message. It breaks without notice the next time the text is reworded.
+
+For the staged files:
+1. Delete them when the handoff fails. A behaviour change, and a second failure path to get wrong.
+2. Say they are there.
+3. Record a failed handoff in the ledger. A new status for every reader of the ledger to learn.
+
+**Decision.**
+- The limit is refused (Benji's choice, 2026-12-21). `McpGuard.CheckRowLimit` holds the range, 1 to `NMaxListRows` (200), and `list_runs` calls it before the ledger is opened. The refusal reads "limit must be from 1 to 200; the call gave 500. Nothing was listed." The argument's description states the range and that a value outside it is refused; the tool's description says the reply holds at most `limit` runs, the newest, and does not say how many the ledger holds. The reply stays a bare array.
+- Advice per route (Benji's choice, 2026-12-21). `StudioUnreachableException`, a `HandoffException`, carries the fact: "AdvancedStudio unreachable at" the address, with the reason. The command line catches it and adds "Start studio-core, or rerun with --offline to record a staged-offline handoff.", the words it had. The MCP tool catches it and adds "The operator starts studio-core; this tool has no offline mode. Call again when the studio answers."
+- A failure after staging says what it left (Benji's choice, 2026-12-21). One catch in `Execute`, around every step from the offline check to the last proposal, appends a last sentence to each `HandoffException`, so a step added later that fails as one gets it too. The ledger write comes after those steps and has its own ending. Nothing else about staging changes: the files stay, and the check that refuses `--print` or `--upload` with `--offline` still runs after the copy. The sentence claims only what this side knows:
+  - Nothing proposed (the offline check, an address that is not http or https, a state check with no answer or with an answer that is not success), or the studio refused the proposal with a 4xx status: "The STL and its sidecar are staged at" the path, "but no handoff was recorded and nothing was proposed."
+  - The upload was accepted and the print refused: "...but no handoff was recorded. The studio accepted upload proposal" and its id; "it did not accept the print proposal."
+  - A proposal was sent and not confirmed: "...but no handoff was recorded; whether the studio holds that proposal is not known here." After an accepted upload it names that proposal's id and says the same of the print.
+  - Every step succeeded and the ledger row could not be written: "The handoff could not be recorded in" the ledger's path, with the database's reason, then the staged sentence and what the studio accepted ("The studio accepted upload proposal" and its id "and print proposal" and its id, or either alone), or "and nothing was proposed."
+- Beyond the three choices, and in the spirit of the third: every way the proposal step fails is now a `HandoffException`. A proposal is "not confirmed" when the studio answered a success status without an id (no `confirmation_id`, one that is not a string, an empty or blank one, an answer that is not a JSON object), when it answered a status that is neither success nor 4xx (a 5xx, or a redirect that was not followed), and when it did not answer. Such a status reads "Studio answered the print_start proposal with status 503", not "rejected". An answer without an id is reported as "Studio answered the print_start proposal (200) without a confirmation_id" followed by the answer. An empty id no longer records a handoff.
+- Three more, found by the review of this change:
+  - An address that is not absolute http or https is refused, after the copy: "The studio address 'localhost:8770' is not an absolute http or https address." Measured before: `foo` and an empty address left `HttpClient` as an `InvalidOperationException`, `localhost:8770` and `ftp://localhost:8770` as a `NotSupportedException`, and the handoff command caught neither. Only the command line can send one; the MCP route checks its address when it reads it (ADR-0025).
+  - A studio that answers the state check with a status that is not success is no longer reported as unreachable. The message is "AdvancedStudio at" the address "answered the state check with status 503, not success.", a plain `HandoffException`, so neither route adds advice to start a studio that is running.
+  - A ledger row that cannot be written (`SqliteException`) is a `HandoffException` with the ending above. Before, it left as the database's exception with nothing to say what the studio held.
+
+Measured with this change, the same ledger and the same seven calls over stdio: limits 0, -5, 201 and 500 each come back marked as an error with the refusal after the SDK's prefix ("An error occurred invoking 'list_runs': limit must be from 1 to 200; the call gave 500. Nothing was listed."). The calls with no limit, 1 and 200 return replies equal to the ones before, compared as text by script. The ledger still holds 205 runs afterwards.
+
+**What this does not check.**
+- `handoff_to_studio` against a studio. The tool was not called on a running server, because it always contacts the studio at the operator's address. What it does is held by tests only: against the in-process stub, and against `http://127.0.0.1:1`, where nothing listens.
+- The studio's side of a status code. That a 4xx means nothing was registered, and that a 5xx may mean something was, rests on what the codes mean. AdvancedStudio's own handling was not read.
+- What a retry does. A second call stages the same two files again and proposes again. If the first proposal was registered after all, the studio then holds two. Nothing here withdraws a proposal.
+- An accepted upload left behind. When the upload is accepted and the print fails, the upload proposal waits in the studio with no row in the ledger. The message now names its id; that is all.
+- How many runs there are. `list_runs` reaches the newest 200 and has no way to ask for older ones or for the count.
+- A limit of the wrong type. A limit sent as text or as a fraction is refused by the SDK before the tool runs, with the SDK's bare sentence (ADR-0031).
+- Other messages that name a command line option. The offline check's text names `--print`, `--upload` and `--offline`; it is reached only with `bOffline: true`, which the MCP tool never passes. Messages elsewhere in the core name options too. A reader traced the sixteen other such texts in the core outside `Program.cs`, found by searching for `--` before a lower-case letter. Two reach an MCP caller, both from `run_cradle`, and neither is changed here: a photogrammetry scan with a scale reference and no span is told about `--scale-ref-span`, where the tool's argument is `scaleReferenceSpan`; a split that leaves no block is told "Raise --split.", where the argument is `splitFraction`. The other fourteen are in classes the reader found no tool calling, and a search of the MCP project finds none of those classes named there. A text whose option name is built from pieces would not have been found.
+- Where the address is read. It is read after the copy, so a command line call with an address that is not http still stages the two files. Reading it before staging would change what a failed call leaves, and was not done.
+- Other failures of the copy and the ledger write. Only a `SqliteException` from the last write becomes a handoff failure, and the test makes one with a trigger, not with a full or read-only disk. A failure of the copy itself (an `IOException`, say) leaves as it did, with whatever it managed to copy.
+- A proposal sent twice. Against the stub, on Windows, a proposal whose connection is dropped with no answer is sent once; a test holds that count. Whether `HttpClient` re-sends one in other conditions was not examined.
+- The path's form. Over MCP the staged path in the message is absolute, as the `staged_path` of a successful call already is.
+
+**Consequences.** A `list_runs` call with a limit outside 1 to 200 used to run and is now refused. That is a breaking change for a caller that sent a large number to mean "all", and the one it is meant to make. These message texts changed, for any caller that matched on them: the unreachable message has the staged sentence before its advice, on both routes; a rejected proposal and the offline check end with the staged sentence; "Studio response to ... lacked confirmation_id." is gone; a proposal answered with a 5xx status reads "Studio answered the ... proposal with status 503" where it read "Studio rejected the ... proposal (503)"; a state check answered with a status that is not success no longer reads "AdvancedStudio unreachable", and on the command line it loses the `--offline` hint with it. A studio that answers a proposal with an empty id, which used to yield a recorded handoff with no proposal id, now yields a failure and no row. On the command line each of these failures is a `HandoffException`, which the handoff command catches: it prints the message and returns 1. That is measured for two of them, the unreachable studio and the address that is not http, by tests that run the command line's entry point; for the rest it is read from the code.

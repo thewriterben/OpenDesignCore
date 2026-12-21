@@ -267,11 +267,13 @@ public sealed class OdcTools
     }
 
     [McpServerTool(Name = "list_runs")]
-    [Description("List recorded model runs from the provenance ledger, newest last.")]
-    public static string ListRuns([Description("Maximum rows to return (default 20).")] int limit = 20)
+    [Description("List recorded model runs from the provenance ledger, newest last. The reply holds at most `limit` runs, the newest ones, and does not say how many the ledger holds.")]
+    public static string ListRuns([Description("Maximum rows to return, from 1 to 200 (default 20). A value outside that range is refused.")] int limit = 20)
     {
+        // Before the ledger is opened: a refused call touches nothing.
+        McpGuard.CheckRowLimit(limit);
         using Ledger oLedger = new(StrLedgerPath);
-        return StrJson(oLedger.ARuns().TakeLast(Math.Clamp(limit, 1, 200)).Select(o => new
+        return StrJson(oLedger.ARuns().TakeLast(limit).Select(o => new
         {
             id = o.Id,
             created_utc = o.CreatedUtc,
@@ -931,12 +933,21 @@ public sealed class OdcTools
                 StrArtifactsDir, StrLedgerPath, runId, strStage, strStudioUrl,
                 gcodeFilename, bOffline: false);
         }
+        catch (StudioUnreachableException e)
+        {
+            // The handoff states the fact; the advice is this route's. This
+            // tool has no offline argument, so it does not pass on the command
+            // line's "--offline" (ADR-0033).
+            throw new McpGuardException(
+                e.Message + " The operator starts studio-core; this tool has no offline mode. " +
+                "Call again when the studio answers.", e);
+        }
         catch (HandoffException e)
         {
             // The SDK passes a caller only an McpException's message. A refused
             // filename, an unknown run or the studio's refusal is something the
             // caller can correct, so it gets the reason.
-            throw new McpGuardException(e.Message);
+            throw new McpGuardException(e.Message, e);
         }
 
         return StrJson(new

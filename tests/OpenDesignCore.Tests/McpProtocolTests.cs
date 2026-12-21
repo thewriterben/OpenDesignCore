@@ -54,6 +54,39 @@ public sealed class McpProtocolTests : IDisposable
         return (oClient, oServerTask, oCts);
     }
 
+    /// <summary>
+    /// A <c>list_runs</c> limit outside its range reaches the client as an
+    /// error carrying the range and the value sent (ADR-0033), where it used
+    /// to come back as a successful reply with a different number of rows.
+    /// </summary>
+    [Fact]
+    public async Task ARefusedRowLimitReachesTheClientAsAnErrorWithItsReason()
+    {
+        Environment.SetEnvironmentVariable("ODC_ROOT", _strTempDir);
+
+        (McpClient oClient, Task oServerTask, CancellationTokenSource oCts) = await OConnectAsync(bVerify: false);
+        try
+        {
+            CallToolResult oResult = await oClient.CallToolAsync(
+                "list_runs", new Dictionary<string, object?> { ["limit"] = 500 });
+            string strText = string.Join("\n", oResult.Content.OfType<TextContentBlock>().Select(c => c.Text));
+
+            Assert.True(oResult.IsError, "A limit of 500 was not refused:\n" + strText);
+            Assert.EndsWith("limit must be from 1 to 200; the call gave 500. Nothing was listed.", strText);
+
+            // The range is in the schema the client is given, so a caller can
+            // read it before the first call.
+            McpClientTool oTool = Assert.Single(await oClient.ListToolsAsync(), t => t.Name == "list_runs");
+            Assert.Contains("from 1 to 200", oTool.JsonSchema.GetRawText());
+        }
+        finally
+        {
+            await oClient.DisposeAsync();
+            oCts.Cancel();
+            try { await oServerTask; } catch (OperationCanceledException) { }
+        }
+    }
+
     [Fact]
     public async Task ARefusalsReasonReachesTheClient()
     {
