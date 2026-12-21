@@ -316,6 +316,62 @@ public sealed class CompensationRunTests : IDisposable
         Assert.Contains("record is written", oEx.Message);
     }
 
+    /// <summary>
+    /// The command line passes <c>--studio</c> on as typed. HttpClient refuses
+    /// an address it cannot use with an exception the unreachable catch does
+    /// not see, so the address is read before the client is made, and the
+    /// refusal says the record stands, as the unreachable one does.
+    /// </summary>
+    [Theory]
+    [InlineData("localhost:8770")]
+    [InlineData("ftp://localhost:8770")]
+    [InlineData("studio.lan")]
+    public void AStudioAddressThatIsNotHttpIsRefusedAndSaysTheRecordSurvived(string strStudioUrl)
+    {
+        string strComparison = StrCompare(0.993f, 0.993f, 0.993f, fAccuracyMm: 0.05f);
+        CompensationRunResult oResult = OCompensate(strComparison, fMaxSpreadPct: 0.2);
+
+        CompensationException oEx = Assert.Throws<CompensationException>(
+            () => CompensationRun.StrPropose(
+                oResult, strStudioUrl, "pla", TestMachines.OCalibrated(StrArtifacts)));
+        Assert.Equal(
+            $"The studio address '{strStudioUrl}' is not an absolute http or https address. "
+            + "The compensation record is written; only the proposal did not reach the studio.",
+            oEx.Message);
+        Assert.True(File.Exists(ArtifactStore.StrPathFor(
+            StrArtifacts, oResult.RecordSha256, ".compensation.json")));
+    }
+
+    /// <summary>
+    /// The address is read after the three gates, so a proposal they refuse
+    /// is refused for that reason whatever the address. Moving the address
+    /// check above them is meant to break this test.
+    /// </summary>
+    [Fact]
+    public void TheGatesRefuseForTheirOwnReasonBeforeTheAddressIsRead()
+    {
+        const string strBad = "localhost:8770";
+        string strProposed = StrCompare(0.993f, 0.993f, 0.993f, fAccuracyMm: 0.05f);
+        CompensationRunResult oProposed = OCompensate(strProposed, fMaxSpreadPct: 0.2);
+        string strNoise = StrCompare(0.9999f, 0.9999f, 0.9999f, fAccuracyMm: 0.05f);
+        CompensationRunResult oNoise = OCompensate(strNoise, fMaxSpreadPct: 0.2);
+
+        CompensationException oVerdict = Assert.Throws<CompensationException>(
+            () => CompensationRun.StrPropose(oNoise, strBad, "pla", TestMachines.OCalibrated(StrArtifacts)));
+        Assert.Contains("WithinScannerNoise", oVerdict.Message);
+
+        CompensationException oMachine = Assert.Throws<CompensationException>(
+            () => CompensationRun.StrPropose(oProposed, strBad, "pla", TestMachines.OUncalibrated(StrArtifacts)));
+        Assert.Contains("Calibrate the axes", oMachine.Message);
+
+        CompensationException oMaterial = Assert.Throws<CompensationException>(
+            () => CompensationRun.StrPropose(oProposed, strBad, "petg", TestMachines.OCalibrated(StrArtifacts)));
+        Assert.Contains("measured in 'pla'", oMaterial.Message);
+
+        foreach (CompensationException oEx in new[] { oVerdict, oMachine, oMaterial })
+            Assert.DoesNotContain("studio address", oEx.Message);
+    }
+
     [Fact]
     public void AnUncalibratedMachineBlocksTheProposalButNotTheMeasurement()
     {

@@ -1,9 +1,11 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using OpenDesignCore.Mcp;
 using OpenDesignCore.Provenance;
+using OpenDesignCore.Runs;
 using Xunit;
 
 namespace OpenDesignCore.Tests;
@@ -288,6 +290,50 @@ public sealed class StudioAddressTests : IDisposable
             "The studio address 'localhost:8770' is not an absolute http or https address. " +
             $"The STL and its sidecar are staged at {strStaged}, " +
             "but no handoff was recorded and nothing was proposed.",
+            strError.TrimEnd());
+    }
+
+    /// <summary>
+    /// The same address on <c>compensate --propose-to-profile</c>. The record
+    /// is written before the proposal is tried, so the refusal says it stands,
+    /// as the unreachable-studio refusal does. Until 2026-12-21 the command
+    /// ended as an unhandled NotSupportedException here, after printing the
+    /// record's hash.
+    /// </summary>
+    [Fact]
+    public void AStudioAddressThatIsNotHttpOnCompensateIsOneLineSayingTheRecordStands()
+    {
+        string strArtifacts = Path.Combine(_strRoot, "artifacts");
+        string strLedger = Path.Combine(_strRoot, "ledger.db");
+        string strDesign = Path.Combine(_strRoot, "design.stl");
+        string strScan = Path.Combine(_strRoot, "scan.stl");
+        using (OdcLibrary oLib = new(0.2f))
+        {
+            PicoGK.Mesh mshDesign = PicoGK.Utils.mshCreateCube(oLib, new Vector3(20, 30, 10), Vector3.Zero);
+            mshDesign.SaveToStlFile(strDesign, PicoGK.Mesh.EStlUnit.MM);
+            mshDesign.mshCreateTransformed(Matrix4x4.CreateScale(0.993f))
+                .SaveToStlFile(strScan, PicoGK.Mesh.EStlUnit.MM);
+        }
+        string strComparison = CompareRun.Execute(
+            strDesign, strScan, PicoGK.Mesh.EStlUnit.MM, 0.2f,
+            strArtifacts, strLedger, "test-commit", "pla",
+            OpenDesignCore.Import.EScanOrigin.MetrologyScan, null, 0.05f).ReportSha256;
+        // Writes machines.json into the folder it is given; the reading is discarded.
+        TestMachines.OCalibrated(_strRoot);
+
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(
+            "compensate", "--comparison", strComparison,
+            "--max-axis-spread-pct", "0.2",
+            "--artifacts", strArtifacts, "--ledger", strLedger,
+            "--propose-to-profile", "pla",
+            "--machines", Path.Combine(_strRoot, "machines.json"), "--machine-id", "bench",
+            "--studio", "localhost:8770");
+
+        Assert.Equal(1, nExit);
+        Assert.Contains("  record sha256:", strOut);
+        Assert.Equal(
+            "The studio address 'localhost:8770' is not an absolute http or https address. "
+            + "The compensation record is written; only the proposal did not reach the studio.",
             strError.TrimEnd());
     }
 

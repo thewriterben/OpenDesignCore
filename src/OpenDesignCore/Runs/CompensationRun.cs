@@ -280,6 +280,19 @@ public static class CompensationRun
                 + "printed.");
         }
 
+        // After the gates above, so a proposal they refuse is refused for
+        // that reason whatever the address, and before the client is made,
+        // because HttpClient refuses an address it cannot use with an
+        // exception the unreachable catch below does not see (StudioAddress).
+        // The record is written before this method runs, as it is when the
+        // studio is unreachable, so the refusal ends the same way.
+        if (!StudioAddress.BIsHttp(strStudioUrl))
+        {
+            throw new CompensationException(
+                StudioAddress.StrNotHttp(strStudioUrl)
+                + " The compensation record is written; only the proposal did not reach the studio.");
+        }
+
         using HttpClient oHttp = StudioClient.OCreate();
         Dictionary<string, object?> oParams = new()
         {

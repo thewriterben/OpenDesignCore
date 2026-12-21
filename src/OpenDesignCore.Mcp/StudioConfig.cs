@@ -1,3 +1,5 @@
+using OpenDesignCore.Runs;
+
 namespace OpenDesignCore.Mcp;
 
 /// <summary>
@@ -10,8 +12,12 @@ public static class StudioConfig
 {
     public const string StrEnvStudioUrl = "ODC_STUDIO_URL";
 
-    /// <summary>The loopback address the tool used before ADR-0025, kept as the unset default.</summary>
-    public const string StrDefaultUrl = "http://localhost:8770";
+    /// <summary>
+    /// The loopback address the tool used before ADR-0025, kept as the unset
+    /// default. The command line's default for <c>--studio</c> is the same
+    /// constant, so the two routes cannot drift apart.
+    /// </summary>
+    public const string StrDefaultUrl = StudioAddress.StrDefaultUrl;
 
     public static string StrFromEnvironment()
         => StrFrom(Environment.GetEnvironmentVariable(StrEnvStudioUrl));

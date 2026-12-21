@@ -113,12 +113,8 @@ public static class StudioHandoff
                 // address it cannot use with an InvalidOperationException or
                 // a NotSupportedException, which the catch below would not
                 // see, so the address is read here first.
-                if (!Uri.TryCreate(strStudioUrl, UriKind.Absolute, out Uri? oStudio)
-                    || (oStudio.Scheme != Uri.UriSchemeHttp && oStudio.Scheme != Uri.UriSchemeHttps))
-                {
-                    throw new HandoffException(
-                        $"The studio address '{strStudioUrl}' is not an absolute http or https address.");
-                }
+                if (!StudioAddress.BIsHttp(strStudioUrl))
+                    throw new HandoffException(StudioAddress.StrNotHttp(strStudioUrl));
 
                 using HttpClient oHttp = StudioClient.OCreate();
 
