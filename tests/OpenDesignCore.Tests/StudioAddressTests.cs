@@ -257,7 +257,7 @@ public sealed class StudioAddressTests : IDisposable
         Assert.EndsWith(
             $"The STL and its sidecar are staged at {strStaged}, " +
             "but no handoff was recorded and nothing was proposed. " +
-            "Start studio-core, or rerun with --offline to record a staged-offline handoff.",
+            "Start studio-core, or rerun with --offline, and without --studio, --upload or --print, to record a staged-offline handoff.",
             strLine);
         Assert.DoesNotContain("\n", strLine);
         Assert.DoesNotContain("this tool", strLine);
