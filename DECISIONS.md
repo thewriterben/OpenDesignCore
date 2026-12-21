@@ -715,7 +715,7 @@ The user's stated goal for the project is exactly this situation: a part with us
 ## ADR-0025 - The agent may propose a print; it may not choose where the proposal goes
 
 **Date:** 2026-12-09
-**Status:** accepted. Extends ADR-0018's reasoning from a tolerance to an address; ADR-0009 (propose only) stands unchanged.
+**Status:** accepted; the bullet on *what a caller that still sends `studioUrl` gets* is superseded by ADR-0029 (the decision itself stands). Extends ADR-0018's reasoning from a tolerance to an address; ADR-0009 (propose only) stands unchanged.
 
 **Context.** `handoff_to_studio` took `studioUrl` as a parameter, defaulting to `http://localhost:8770`, and sent `GET /api/state` and `POST /api/propose` to whatever the caller named. The caller of an MCP tool is a language model, and a model that has read untrusted text (a datasheet, a web page, an issue comment) can be steered by it. So that text could choose which server receives a `print_start` proposal carrying a design hash and a G-code filename. Measured 2026-12-09 through the protocol (`StudioAddressTests`): on `main` at `7ca37a8`, a loopback listener named by the caller received both requests and its confirmation id came back as the proposal id. ADR-0009 keeps approval with a human at the studio. It does not help when the "studio" is not the operator's.
 
@@ -862,3 +862,39 @@ The fixture was checked with OpenBuildCore's own tools, read-only, at `f3398d0f`
 - Where the clearance came from. It is a typed number; ADR-0027's link to a machine's fit entry is not wired to this model.
 
 **Consequences.** The sidecar's `pcb_outline` field names and the tool's eight parameter names are now read by callers, so they are expensive to change. `ScanBenchRun.ORun`, `StrMm` and `StrF4` are internal, so this run and the scan bench's four share one path to the artifact, the sidecar and the ledger. A second reader of OpenPartsCore beside `PartsRegistry.Load` exists; when the `pcb_outline` block moves, both sides move, and this one refuses an unknown key by name so that a moved schema stops a run instead of being half-read. The command line's `--parts`, `--artifacts` and `--ledger` are paths and have defaults; no figure does.
+
+## ADR-0029 - An MCP call that names an argument the tool does not have is refused before the tool runs
+
+**Date:** 2026-12-20
+**Status:** accepted. Supersedes one bullet of ADR-0025 (what a caller that still sends `studioUrl` gets); ADR-0025's decision, that the caller cannot choose the address, stands.
+
+**Context.** ModelContextProtocol `[2.2.0]` binds a call's arguments to the tool method's parameters by exact name, and drops every other name without a word. Measured 2026-12-20 over stdio on the server built at `f480eb9`:
+- `run_enclosure` with `clearance_mm: 0.9` returned the same artifact hash as the call with no clearance at all. With `clearanceMm: 0.9` it returned a different one. No error either time.
+- `list_parts` with `includeReason: true`, `include_reasons: true` or `IncludeReasons: true` returned the answer without reasons, the same length as the call with no argument. `includeReasons: true` returned the longer one.
+- `list_models` with `bogus: 1` answered as usual.
+
+A run made at a default the caller did not ask for, reported as a success, is the silent degradation this repository does not allow. The spelling is easy to get wrong here: `list_models` reports each model's parameters under the names a run records in provenance (`clearance_mm`), and the tools take the same values as `clearanceMm`.
+
+A tool method cannot make this check. By the time it runs, the SDK has dropped the names it did not bind (ADR-0025 measured the same thing for `studioUrl`).
+
+**Options.**
+1. Leave it, and describe the argument names more loudly. The caller is a language model; a description lowers the rate and does not remove the wrong run.
+2. Accept other spellings as the same argument. The server would then read names its schema does not publish, and two spellings of one name in a single call would need a rule for which wins.
+3. Refuse, in a request filter, any name the tool's published input schema does not declare. Measured on the same library: a call-tool filter (`WithRequestFilters`, `AddCallToolFilter`) is handed the caller's raw argument names and the matched tool, whose `ProtocolTool.InputSchema` is the schema `tools/list` publishes; an `McpGuardException` thrown there reaches the caller as an error result whose text is the SDK's "An error occurred invoking '<tool>': " followed by its message.
+
+**Decision.** Option 3, as `McpArgumentNames.WithDeclaredArgumentNamesOnly`, registered in the server's `Program.cs`.
+- The declared names are the keys of the schema's `properties`. The check and the published contract are one list. A test asserts that every tool's schema lists exactly its method's parameters, in order, so the list cannot drift from what the SDK binds.
+- Names are compared exactly, as the SDK compares them. `PartId` is refused where `partId` is declared.
+- The refusal names the tool, the unknown names (sorted, at most eight, each cut to 64 characters and written as a JSON string), and the tool's own names, and says that nothing was run.
+- A refusal offers a declared name only when it is the unknown one in another spelling: equal once `_` and `-` are removed and case is ignored, and only when exactly one declared name matches. Nothing nearer is offered. `run_scan_bench_pi_plate` declares `boardHolePitchXMm` and `boardHolePitchYMm`, one letter apart, and a caller that follows a wrong guess puts its value in the neighbouring argument.
+- No name is exempt. `handoff_to_studio` with `studioUrl` is refused by name, and neither the named address nor the configured studio is contacted and nothing is staged. This replaces ADR-0025's bullet, under which the name was dropped and the call went on to the configured studio. That bullet's reason, "the tool cannot see it, and cannot refuse it by name", is true of the tool and not of a filter.
+- `list_models` keeps its `parameters` as they are: they are the keys a run records in its provenance, and changing them here would not change the arguments a tool takes. Its description now says so and points at each tool's schema. The other-spelling offer is what bridges the two.
+- A call to a tool the server does not have is left to the SDK, which answers "Unknown tool".
+
+**What this does not check.**
+- A missing required argument. That call still gets the SDK's sentence "An error occurred invoking '...'." with no reason (measured: `run_enclosure` with only `part_id` and `voxel_mm`, before this change). With this change that particular call is refused by name first; a call that simply leaves a required argument out is not (measured on the server with this change: `run_enclosure` with only `partId` got the same bare sentence).
+- An argument's value or type. Each tool checks its own.
+- Names inside an argument's value. No tool takes an object today.
+- No schema carries `additionalProperties: false` (measured on the fourteen tools the server lists without the verify tool), so a client that validates before sending is not told. The refusal is the server's.
+
+**Consequences.** A caller that sends a name the tool does not declare is now refused where it used to be answered. That is a breaking change for any such caller, and the one it is meant to make: a call whose unknown name stood for a declared argument was already running with a default in place of the value it sent, and one whose unknown name stood for nothing had that value dropped unread. A tool that gains a parameter the caller does not supply (a cancellation token, the server, a progress sink) would appear in neither the schema nor a call, so the check is unaffected, and the schema test would need that parameter excluded by name. Renaming an argument now turns every caller's old spelling into a refusal instead of a silent default, so a rename is visible on the first call.
