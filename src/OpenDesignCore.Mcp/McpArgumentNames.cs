@@ -26,7 +26,7 @@ namespace OpenDesignCore.Mcp;
 public static class McpArgumentNames
 {
     /// <summary>Longest piece of a caller's argument name a refusal repeats.</summary>
-    public const int NMaxShownNameLength = 64;
+    public const int NMaxShownNameLength = NameSpelling.NMaxShownLength;
 
     /// <summary>Most unknown names a refusal lists before it counts the rest.</summary>
     public const int NMaxShownNames = 8;
@@ -71,8 +71,8 @@ public static class McpArgumentNames
 
         IEnumerable<string> aShown = aUnknown.Take(NMaxShownNames).Select(strName =>
             StrSuggestionOrNull(strName, aDeclared) is string strSuggestion
-                ? $"{StrShown(strName)} (did you mean {StrShown(strSuggestion)}?)"
-                : StrShown(strName));
+                ? $"{NameSpelling.StrShown(strName)} (did you mean {NameSpelling.StrShown(strSuggestion)}?)"
+                : NameSpelling.StrShown(strName));
         string strMore = aUnknown.Length > NMaxShownNames
             ? $" and {aUnknown.Length - NMaxShownNames} more"
             : "";
@@ -97,29 +97,10 @@ public static class McpArgumentNames
     /// a different argument (<c>boardHolePitchXMm</c> and
     /// <c>boardHolePitchYMm</c> are one letter apart), and a caller that
     /// follows a wrong guess puts its value where it does not belong. Null
-    /// too when more than one declared name matches.
+    /// too when more than one declared name matches. The rule itself is
+    /// <see cref="NameSpelling.StrSameNameOrNull"/>, which the command line
+    /// uses for an option it does not have (ADR-0030).
     /// </remarks>
-    public static string? StrSuggestionOrNull(string strUnknown, IReadOnlyList<string> aDeclared)
-    {
-        static string StrFold(string strName) => strName.Replace("_", "").Replace("-", "").ToLowerInvariant();
-
-        string strFolded = StrFold(strUnknown);
-        string[] aSame = aDeclared.Where(strName => StrFold(strName) == strFolded).ToArray();
-        return aSame.Length == 1 ? aSame[0] : null;
-    }
-
-    /// <summary>
-    /// A caller's name as a refusal repeats it: cut to
-    /// <see cref="NMaxShownNameLength"/> and written as a JSON string, so a
-    /// name holding a line break or a quote cannot pass for part of the message.
-    /// The cut steps back one unit when it would keep half of a two-unit
-    /// character; measured, the serializer writes that half as <c>\uFFFD</c>.
-    /// </summary>
-    private static string StrShown(string strName)
-    {
-        if (strName.Length <= NMaxShownNameLength) return JsonSerializer.Serialize(strName);
-
-        int nCut = char.IsHighSurrogate(strName[NMaxShownNameLength - 1]) ? NMaxShownNameLength - 1 : NMaxShownNameLength;
-        return JsonSerializer.Serialize(strName[..nCut] + "...");
-    }
+    public static string? StrSuggestionOrNull(string strUnknown, IReadOnlyList<string> aDeclared) =>
+        NameSpelling.StrSameNameOrNull(strUnknown, aDeclared);
 }

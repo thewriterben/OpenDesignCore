@@ -898,3 +898,46 @@ A tool method cannot make this check. By the time it runs, the SDK has dropped t
 - No schema carries `additionalProperties: false` (measured on the fourteen tools the server lists without the verify tool), so a client that validates before sending is not told. The refusal is the server's.
 
 **Consequences.** A caller that sends a name the tool does not declare is now refused where it used to be answered. That is a breaking change for any such caller, and the one it is meant to make: a call whose unknown name stood for a declared argument was already running with a default in place of the value it sent, and one whose unknown name stood for nothing had that value dropped unread. A tool that gains a parameter the caller does not supply (a cancellation token, the server, a progress sink) would appear in neither the schema nor a call, so the check is unaffected, and the schema test would need that parameter excluded by name. Renaming an argument now turns every caller's old spelling into a refusal instead of a silent default, so a rename is visible on the first call.
+
+## ADR-0030 - A command's words are read against the options it declares, and anything else is refused before the command runs
+
+**Date:** 2026-12-21
+**Status:** accepted. Extends ADR-0029's rule from the MCP server to the command line; the two share one spelling rule.
+
+**Context.** Each of the thirteen commands in `Program.cs` read its own words. Eleven used the same loop, which took the words two at a time as a name and a value, kept the last value given for a name, and never looked at an odd last word. `handoff` had its own loop, which made any `--name` followed by another `--name` (or by nothing) a flag. `validate-data` looked only for `--parts`. No command knew which names it reads: a name nothing asked for stayed in the dictionary unread.
+
+Measured 2026-12-21 on `main` at `a202f17`, `run-calibration-block --instrument-accuracy-mm 0.02 --voxel-mm 0.2` with one addition, each in an empty folder. The plain run makes a 40.00 x 60.00 mm block, artifact `sha256:b74407de`; `--x-mm 30` makes a 30.00 mm one, `sha256:f2aa11ee`.
+- `--xmm 30`: exit 0, the 40 mm block, `b74407de`. The width asked for was dropped.
+- `--x-mm` as the last word: exit 0, the 40 mm block.
+- `--x-mm 30 --x-mm 50`: exit 0, a 50 mm block (`sha256:13e64367`).
+- `--x-mm 30 stray`: exit 0, the 30 mm block. The last word was never read.
+- `--artifacts --ledger`: exit 0, and the artifact was written into a folder named `--ledger`.
+
+Read from the code and not run, because the run would have contacted a studio: `handoff --run 1 --stage s --offline yes` stored `offline` as a value, the command asked whether `offline` was among its flags, and it was not, so the handoff was a live one. A misspelt `--offlin` ended the same way.
+
+A run made at a default the caller did not ask for, reported as a success, is the silent degradation this repository does not allow, and it is the same fault ADR-0029 closed for the MCP server.
+
+**Options.**
+1. Leave the loops and add an unknown-name check to each command. Thirteen lists to keep beside thirteen sets of reads, and the other faults (a value missing, a name twice, a stray word) stay.
+2. Take a command line library. It would bring its own rules for `=`, abbreviations, `--` and help text, and change messages the tests and callers already read, for a program whose whole grammar is "a name, then its value".
+3. One reader, `CommandOptions`, holding one table: for each command, the options that take a value, the flags that take none, and whether a folder may come first. Every command reads its words through it.
+
+**Decision.** Option 3.
+- The table is the only list. A test holds it equal to the usage text, command by command, so a name cannot be declared and not documented, or documented and not declared. A second test reads `Program.cs`: every command block calls the reader, every declared name is read in its block, and no block reads a name its command does not declare. The second half matters as much as the first, since a declared name that nothing reads would be accepted and ignored, which is the fault over again.
+- The reader stops at the first fault, writes one line that ends by saying nothing was run, and the command returns 2, before a model runs, a file is opened or a studio is contacted. The faults:
+  - a name the command does not declare. The line names the command, the word given, and the command's own options.
+  - a name given twice. The loop kept the last, so a caller could not tell which of two values a run used.
+  - a value option that is the last word.
+  - a value that begins with `--`. A name that swallowed the next name as its value is how `--artifacts --ledger` made a folder. A negative number begins with one dash and is a value.
+  - a word that is no option, wherever it stands. `validate-data` alone takes one, the data folder, as its first word.
+- `handoff` declares `--offline` as a flag. A word after it is refused ("--offline takes no value"), where it used to turn the flag into a value and the handoff into a live one.
+- A refusal offers a declared name only under ADR-0029's rule: the unknown name is that name once `_` and `-` are removed and case is ignored, and exactly one declared name matches. `run-camera-mount` declares `--barrel-diameter-mm` and `--bore-diameter-mm`; a nearer guess than that is not offered. The rule and the way a given word is shown (as a JSON string, cut at 64 characters) now live in `NameSpelling`, which the MCP server's check calls too, so the two cannot drift.
+- `--name=value` is not a form this program reads. Where the part before `=` is a declared name, the refusal says to write the name and its value as two words.
+- Names are compared exactly. `--X-MM` is refused, with `--x-mm` offered.
+
+**What this does not check.**
+- Whether a value is one the command can use, and whether a required option is present. Each command still does that, with its own messages; a number goes through `NumberOptions` and the voxel size through `VoxelOption`.
+- There is no per-command help. `run-enclosure --help` is refused as an unknown option, and the refusal lists the command's options.
+- There is no `--` word to end the options. A value that really begins with `--`, such as a folder of that name, is written with a path in front (`./--ledger`).
+
+**Consequences.** A command line that used to run with a word ignored is now refused. That is a breaking change for any such caller, and the one it is meant to make: the measured cases above each exit 2 and write nothing with this change, and the two valid runs give the same artifacts as before (`b74407de` and `f2aa11ee`). The command lines this repository's own documents, examples, scripts and CI workflow show were checked against the table, and all pass only declared names. A caller that repeated an option to override an earlier one (a wrapper that appends) must now build the line with the option once. Adding an option to a command is now two edits that the tests hold together: the table and the usage text, plus the read.

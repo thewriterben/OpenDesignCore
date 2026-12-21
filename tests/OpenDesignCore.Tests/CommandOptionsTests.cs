@@ -1,0 +1,461 @@
+using System.Text.RegularExpressions;
+using Xunit;
+
+namespace OpenDesignCore.Tests;
+
+/// <summary>
+/// The words after a command (ADR-0030): a command reads the options it
+/// declares, and refuses, with exit code 2 and before it does anything, an
+/// option it does not have, an option given twice, an option with no value
+/// and a word that is no option.
+///
+/// <para>
+/// Measured at <c>a202f171</c>, before this rule, with
+/// <c>run-calibration-block</c>: <c>--xmm 30</c> and a trailing <c>--x-mm</c>
+/// each built the default 40 mm block and exited 0, <c>--x-mm 30 --x-mm 50</c>
+/// built the 50 mm one, a trailing word was ignored, and
+/// <c>--artifacts --ledger</c> wrote the artifact into a folder named
+/// <c>--ledger</c>.
+/// </para>
+///
+/// <para>
+/// In the process-environment collection because the tests that go through
+/// the entry point swap <see cref="Console.Out"/> and <see cref="Console.Error"/>.
+/// </para>
+/// </summary>
+[Collection(ProcessEnvironmentCollection.StrName)]
+public sealed partial class CommandOptionsTests : IDisposable
+{
+    private readonly string _strTempDir = Directory.CreateTempSubdirectory("odc-options-").FullName;
+
+    public void Dispose() => Directory.Delete(_strTempDir, recursive: true);
+
+    public static TheoryData<string> Commands => [.. CommandOptions.Commands];
+
+    private static (bool bRead, CommandOptions? oRead, string strError) Read(params string[] aArgs)
+    {
+        using StringWriter oError = new();
+        bool bRead = CommandOptions.BTryRead(aArgs, oError, out CommandOptions? oRead);
+        return (bRead, oRead, oError.ToString().TrimEnd('\r', '\n'));
+    }
+
+    // ---- what is read ---------------------------------------------------
+
+    [Fact]
+    public void DeclaredOptions_AreReadByName_InAnyOrder()
+    {
+        (bool bRead, CommandOptions? oRead, string strError) = Read(
+            "run-calibration-block", "--voxel-mm", "0.2", "--x-mm", "30", "--instrument-accuracy-mm", "0.02");
+
+        Assert.True(bRead, strError);
+        Assert.Equal("", strError);
+        Assert.Equal(
+            new Dictionary<string, string> { ["voxel-mm"] = "0.2", ["x-mm"] = "30", ["instrument-accuracy-mm"] = "0.02" },
+            oRead!.Values);
+        Assert.Null(oRead.LeadingFolder);
+    }
+
+    /// <summary>
+    /// Only a word that begins with <c>--</c> is refused as a value. A
+    /// negative number begins with one dash, and an empty word is a value the
+    /// number rule then refuses in its own words.
+    /// </summary>
+    [Theory]
+    [InlineData("-5")]
+    [InlineData("-")]
+    [InlineData("")]
+    [InlineData("a b")]
+    [InlineData("x--y")]
+    public void AValueThatDoesNotBeginWithTwoDashes_IsTaken(string strValue)
+    {
+        (bool bRead, CommandOptions? oRead, string strError) = Read("run-calibration-block", "--x-mm", strValue);
+
+        Assert.True(bRead, strError);
+        Assert.Equal(strValue, oRead!.Values["x-mm"]);
+    }
+
+    [Fact]
+    public void ACommandWithNoWordsAfterIt_ReadsNothing_AndIsNotRefused()
+    {
+        foreach (string strCommand in CommandOptions.Commands)
+        {
+            (bool bRead, CommandOptions? oRead, string strError) = Read(strCommand);
+
+            Assert.True(bRead, strError);
+            Assert.Empty(oRead!.Values);
+        }
+    }
+
+    // ---- an option the command does not have -----------------------------
+
+    /// <summary>
+    /// Every command refuses a name it does not declare, through the entry
+    /// point, in one line that lists what it does take.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Commands))]
+    public void AnOptionTheCommandDoesNotHave_IsRefusedWithExitCode2_ByEveryCommand(string strCommand)
+    {
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(strCommand, "--no-such-option", "1");
+
+        Assert.Equal(2, nExit);
+        Assert.Equal("", strOut);
+        string strLine = Assert.Single(strError.Split('\n', StringSplitOptions.RemoveEmptyEntries)).TrimEnd('\r');
+        Assert.StartsWith($"{strCommand} has no option \"--no-such-option\". Its options are: --", strLine);
+        foreach (string strOption in CommandOptions.OptionsOf(strCommand))
+            Assert.Contains($"--{strOption}", strLine);
+        Assert.EndsWith(
+            "Nothing was run: an option the command does not read would be ignored, "
+            + "and the command would use its default in place of the value given.",
+            strLine);
+    }
+
+    /// <summary>
+    /// A declared name in another spelling is offered: <c>_</c>, <c>-</c> and
+    /// case are ignored, as the MCP server does for an argument (ADR-0029).
+    /// </summary>
+    [Theory]
+    [InlineData("run-calibration-block", "--xmm", "--x-mm")]
+    [InlineData("run-calibration-block", "--X-MM", "--x-mm")]
+    [InlineData("run-calibration-block", "--x_mm", "--x-mm")]
+    [InlineData("run-enclosure", "--clearance_mm", "--clearance-mm")]
+    [InlineData("run-enclosure", "--clearanceMm", "--clearance-mm")]
+    [InlineData("handoff", "--Offline", "--offline")]
+    public void ADeclaredNameInAnotherSpelling_IsOffered(string strCommand, string strGiven, string strMeant)
+    {
+        (bool bRead, _, string strError) = Read(strCommand, strGiven, "1");
+
+        Assert.False(bRead);
+        Assert.StartsWith($"{strCommand} has no option \"{strGiven}\" (did you mean {strMeant}?). Its options are: ", strError);
+    }
+
+    /// <summary>A name that is only near a declared one is refused with no guess.</summary>
+    [Theory]
+    [InlineData("run-calibration-block", "--x-m")]
+    [InlineData("run-calibration-block", "--xy-mm")]
+    [InlineData("run-enclosure", "--clearance")]
+    [InlineData("run-enclosure", "--")]
+    public void ANameThatIsOnlyNear_IsRefusedWithoutASuggestion(string strCommand, string strGiven)
+    {
+        (bool bRead, _, string strError) = Read(strCommand, strGiven, "1");
+
+        Assert.False(bRead);
+        Assert.StartsWith($"{strCommand} has no option \"{strGiven}\". Its options are: ", strError);
+        Assert.DoesNotContain("did you mean", strError);
+    }
+
+    /// <summary>An option another command has is not this command's.</summary>
+    [Fact]
+    public void AnOptionOfAnotherCommand_IsRefused()
+    {
+        (bool bRead, _, string strError) = Read("render-thumbnail", "--run", "1", "--volume-tol-pct", "2");
+
+        Assert.False(bRead);
+        Assert.StartsWith("render-thumbnail has no option \"--volume-tol-pct\". ", strError);
+    }
+
+    [Fact]
+    public void ANameAndValueJoinedByAnEqualsSign_IsRefused_AndToldToUseTwoWords()
+    {
+        (bool bRead, _, string strError) = Read("run-calibration-block", "--x-mm=30");
+
+        Assert.False(bRead);
+        Assert.StartsWith(
+            "run-calibration-block has no option \"--x-mm=30\" "
+            + "(write --x-mm and its value as two words, without =). Its options are: ",
+            strError);
+    }
+
+    /// <summary>
+    /// A word from the caller is shown as a JSON string and cut at
+    /// <see cref="NameSpelling.NMaxShownLength"/>, so that a line break in it
+    /// cannot start a second line and a very long one cannot fill the screen.
+    /// </summary>
+    [Fact]
+    public void AGivenWord_IsShownEscapedAndCut()
+    {
+        (_, _, string strBreak) = Read("run-enclosure", "--a\nrun-enclosure has no option", "1");
+        Assert.DoesNotContain('\n', strBreak);
+        Assert.StartsWith("run-enclosure has no option \"--a\\nrun-enclosure has no option\". ", strBreak);
+
+        string strLong = "--" + new string('x', 200);
+        (_, _, string strCut) = Read("run-enclosure", strLong, "1");
+        Assert.StartsWith(
+            $"run-enclosure has no option \"{strLong[..NameSpelling.NMaxShownLength]}...\". ", strCut);
+    }
+
+    // ---- twice, no value, no option --------------------------------------
+
+    [Fact]
+    public void AnOptionGivenTwice_IsRefused_EvenWithTheSameValue()
+    {
+        (bool bDiffer, _, string strDiffer) = Read("run-calibration-block", "--x-mm", "30", "--y-mm", "50", "--x-mm", "50");
+        (bool bSame, _, string strSame) = Read("run-calibration-block", "--x-mm", "30", "--x-mm", "30");
+        (bool bFlag, _, string strFlag) = Read("handoff", "--offline", "--run", "1", "--offline");
+
+        Assert.False(bDiffer);
+        Assert.False(bSame);
+        Assert.False(bFlag);
+        Assert.Equal("--x-mm is given twice. Nothing was run: an option is given once.", strDiffer);
+        Assert.Equal(strDiffer, strSame);
+        Assert.Equal("--offline is given twice. Nothing was run: an option is given once.", strFlag);
+    }
+
+    [Fact]
+    public void AnOptionThatIsTheLastWord_IsRefusedAsHavingNoValue()
+    {
+        (bool bRead, _, string strError) = Read("run-calibration-block", "--voxel-mm", "0.2", "--x-mm");
+
+        Assert.False(bRead);
+        Assert.Equal("--x-mm needs a value and is the last word. Nothing was run.", strError);
+    }
+
+    /// <summary>
+    /// Until 2026-12-21 <c>--artifacts --ledger</c> took <c>--ledger</c> as
+    /// the artifact folder's name and wrote there.
+    /// </summary>
+    [Fact]
+    public void AnOptionFollowedByAnotherOption_IsRefusedAsHavingNoValue()
+    {
+        (bool bRead, _, string strError) = Read("run-calibration-block", "--artifacts", "--ledger", "l.db");
+
+        Assert.False(bRead);
+        Assert.Equal(
+            "--artifacts needs a value, and the word after it is \"--ledger\": a value does not begin with --. "
+            + "Nothing was run.",
+            strError);
+    }
+
+    [Theory]
+    [InlineData("stray")]
+    [InlineData("-x")]
+    [InlineData("")]
+    public void AWordThatIsNoOption_IsRefused_WhereverItStands(string strWord)
+    {
+        string strExpected = $"Unexpected argument {NameSpelling.StrShown(strWord)}. "
+            + "run-calibration-block takes options only: a name that begins with --, then its value. "
+            + "Nothing was run.";
+
+        (bool bFirst, _, string strFirst) = Read("run-calibration-block", strWord, "--x-mm", "30");
+        (bool bLast, _, string strLast) = Read("run-calibration-block", "--x-mm", "30", strWord);
+
+        Assert.False(bFirst);
+        Assert.False(bLast);
+        Assert.Equal(strExpected, strFirst);
+        Assert.Equal(strExpected, strLast);
+    }
+
+    /// <summary>
+    /// Each kind of refusal, through the entry point, leaves the artifact
+    /// store and the ledger unmade: the command stopped before its run.
+    /// </summary>
+    [Theory]
+    [InlineData("--xmm", "30")]
+    [InlineData("--x-mm", "30", "--x-mm", "50")]
+    [InlineData("--x-mm", "30", "stray")]
+    [InlineData("--x-mm", "--y-mm", "30")]
+    [InlineData("--x-mm")]
+    public void ARefusedCommandLine_ExitsWith2_AndWritesNothing(params string[] aFault)
+    {
+        string strStore = Path.Combine(_strTempDir, "store");
+        string[] aArgs =
+        [
+            "run-calibration-block", "--instrument-accuracy-mm", "0.02", "--voxel-mm", "0.2",
+            "--artifacts", Path.Combine(strStore, "artifacts"), "--ledger", Path.Combine(strStore, "ledger.db"),
+            .. aFault,
+        ];
+
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(aArgs);
+
+        Assert.Equal(2, nExit);
+        Assert.Equal("", strOut);
+        Assert.Contains("Nothing was run", strError);
+        Assert.False(Directory.Exists(strStore));
+    }
+
+    // ---- handoff's flag ---------------------------------------------------
+
+    [Fact]
+    public void Offline_IsAFlag_ReadWithNoValue_WhereverItStands()
+    {
+        (bool bLast, CommandOptions? oLast, string strLast) = Read("handoff", "--run", "1", "--stage", "s", "--offline");
+        (bool bFirst, CommandOptions? oFirst, string strFirst) = Read("handoff", "--offline", "--run", "1", "--stage", "s");
+        (bool bAbsent, CommandOptions? oAbsent, string strAbsent) = Read("handoff", "--run", "1", "--stage", "s");
+
+        Assert.True(bLast, strLast);
+        Assert.True(bFirst, strFirst);
+        Assert.True(bAbsent, strAbsent);
+        Assert.True(oLast!.BFlag("offline"));
+        Assert.True(oFirst!.BFlag("offline"));
+        Assert.False(oAbsent!.BFlag("offline"));
+        Assert.Equal(oAbsent.Values, oFirst.Values);
+        Assert.DoesNotContain("offline", oFirst.Values.Keys);
+    }
+
+    /// <summary>
+    /// Until 2026-12-21 <c>handoff --offline yes</c> stored <c>yes</c> as the
+    /// option's value, left offline off, and went on to contact the studio.
+    /// Refused through the entry point, it contacts nothing.
+    /// </summary>
+    [Fact]
+    public void Offline_GivenAValue_IsRefusedBeforeAnythingIsContacted()
+    {
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(
+            "handoff", "--run", "1", "--stage", Path.Combine(_strTempDir, "stage"), "--offline", "yes");
+
+        Assert.Equal(2, nExit);
+        Assert.Equal("", strOut);
+        Assert.Equal("Unexpected argument \"yes\". --offline takes no value. Nothing was run.", strError.TrimEnd());
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_strTempDir));
+    }
+
+    // ---- validate-data's folder ------------------------------------------
+
+    [Fact]
+    public void ValidateData_TakesOneFolder_AsItsFirstWord()
+    {
+        (bool bBoth, CommandOptions? oBoth, string strBoth) = Read("validate-data", "some/data", "--parts", "some/parts");
+        (bool bOption, CommandOptions? oOption, string strOption) = Read("validate-data", "--parts", "some/parts");
+
+        Assert.True(bBoth, strBoth);
+        Assert.True(bOption, strOption);
+        Assert.Equal("some/data", oBoth!.LeadingFolder);
+        Assert.Equal("some/parts", oBoth.Values["parts"]);
+        Assert.Null(oOption!.LeadingFolder);
+        Assert.Equal("some/parts", oOption.Values["parts"]);
+    }
+
+    /// <summary>
+    /// Until 2026-12-21 <c>validate-data</c> ignored every word but its first
+    /// and <c>--parts</c>, and a <c>--parts</c> with no value fell back to the
+    /// default registry without a word: the check passed against a registry
+    /// the caller had not named.
+    /// </summary>
+    [Theory]
+    [InlineData("validate-data has no option \"--partz\". ", "--partz", "x")]
+    [InlineData("--parts needs a value and is the last word. ", "data", "--parts")]
+    [InlineData("Unexpected argument \"second\". validate-data takes one folder, as its first word, and then options. ", "data", "second")]
+    [InlineData("Unexpected argument \"data\". validate-data takes one folder, as its first word, and then options. ", "--parts", "p", "data")]
+    public void ValidateData_RefusesWhatItUsedToIgnore(string strStart, params string[] aWords)
+    {
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(["validate-data", .. aWords]);
+
+        Assert.Equal(2, nExit);
+        Assert.Equal("", strOut);
+        Assert.StartsWith(strStart, strError);
+        Assert.Contains("Nothing was run", strError);
+    }
+
+    /// <summary>Only the one command takes a folder: for the others a first word that is no option is refused.</summary>
+    [Fact]
+    public void OnlyValidateData_TakesALeadingFolder()
+    {
+        foreach (string strCommand in CommandOptions.Commands.Where(strCommand => strCommand != "validate-data"))
+        {
+            (bool bRead, _, string strError) = Read(strCommand, "data");
+
+            Assert.False(bRead);
+            Assert.StartsWith($"Unexpected argument \"data\". {strCommand} takes options only", strError);
+        }
+    }
+
+    // ---- the declared names against the usage text and the code ------------
+
+    /// <summary>
+    /// The usage text and the reader give a command the same options. A name
+    /// in the usage text that the reader lacks would be documented and
+    /// refused; one the reader has and the usage text lacks would be read and
+    /// undocumented, as <c>compare --scan-accuracy-mm</c> was until 2026-12-21.
+    /// </summary>
+    [Fact]
+    public void TheUsageText_ListsForEachCommand_ExactlyTheOptionsItDeclares()
+    {
+        (_, string strUsage, _) = CommandLineRunner.Run();
+
+        Dictionary<string, SortedSet<string>> oListed = [];
+        string? strCommand = null;
+        foreach (string strLine in strUsage.Split('\n').Select(strLine => strLine.TrimEnd('\r')))
+        {
+            Match oHead = UsageHead().Match(strLine);
+            if (oHead.Success)
+            {
+                strCommand = oHead.Groups[1].Value;
+                oListed[strCommand] = new(StringComparer.Ordinal);
+            }
+            else if (strCommand is not null && strLine.Length == 0)
+            {
+                break; // the notes under the commands are not any command's options
+            }
+            if (strCommand is not null)
+            {
+                foreach (Match oOption in OptionWord().Matches(strLine))
+                    oListed[strCommand].Add(oOption.Groups[1].Value);
+            }
+        }
+
+        Assert.Equal(CommandOptions.Commands.Order(StringComparer.Ordinal), oListed.Keys.Order(StringComparer.Ordinal));
+        foreach (string strDeclaring in CommandOptions.Commands)
+        {
+            Assert.Equal(
+                CommandOptions.OptionsOf(strDeclaring).Order(StringComparer.Ordinal),
+                oListed[strDeclaring]);
+        }
+    }
+
+    /// <summary>
+    /// A declared option the command never reads would be accepted and then
+    /// ignored, which is the fault this rule exists to remove; a read of a
+    /// name that is not declared could never be given. This reads
+    /// <c>Program.cs</c> and checks both ways, command by command.
+    /// </summary>
+    /// <remarks>
+    /// It shows that the name stands in the command's block as a whole string
+    /// (<c>--voxel-mm</c> is read inside <see cref="VoxelOption"/>, so there it
+    /// looks for the call). It does not show that the value reaches the model.
+    /// </remarks>
+    [Fact]
+    public void EveryDeclaredOption_IsReadByItsCommand_AndNothingElseIs()
+    {
+        string strProgram = File.ReadAllText(
+            Path.Combine(TestRegistry.StrRepoRoot(), "src", "OpenDesignCore", "Program.cs"));
+        MatchCollection aHeads = CommandBlockHead().Matches(strProgram);
+        int nUsage = strProgram.IndexOf("Console.WriteLine(\"usage: OpenDesignCore", StringComparison.Ordinal);
+        Assert.True(nUsage > 0);
+
+        Assert.Equal(
+            CommandOptions.Commands.Order(StringComparer.Ordinal),
+            aHeads.Select(oHead => oHead.Groups[1].Value).Order(StringComparer.Ordinal));
+
+        for (int i = 0; i < aHeads.Count; i++)
+        {
+            string strCommand = aHeads[i].Groups[1].Value;
+            string strBlock = strProgram[aHeads[i].Index..(i + 1 < aHeads.Count ? aHeads[i + 1].Index : nUsage)];
+            IReadOnlyList<string> aDeclared = CommandOptions.OptionsOf(strCommand);
+
+            Assert.Contains("CommandOptions.BTryRead(args, Console.Error, out", strBlock);
+
+            HashSet<string> oInBlock = [.. NameLiteral().Matches(strBlock).Select(oName => oName.Groups[1].Value)];
+            if (strBlock.Contains("VoxelOption.BTryRead(", StringComparison.Ordinal))
+                oInBlock.Add("voxel-mm");
+            Assert.DoesNotContain(aDeclared, strName => !oInBlock.Contains(strName));
+
+            IEnumerable<string> aRead = DirectRead().Matches(strBlock).Select(oRead => oRead.Groups[1].Value);
+            Assert.DoesNotContain(aRead, strName => !aDeclared.Contains(strName));
+        }
+    }
+
+    [GeneratedRegex(@"^(?:usage:|      ) OpenDesignCore ([a-z-]+) ")]
+    private static partial Regex UsageHead();
+
+    [GeneratedRegex(@"--([a-z][a-z0-9-]*)")]
+    private static partial Regex OptionWord();
+
+    [GeneratedRegex(@"^if \(args is \[""([a-z-]+)"", \.\.\]\)", RegexOptions.Multiline)]
+    private static partial Regex CommandBlockHead();
+
+    [GeneratedRegex(@"""([a-z][a-z0-9-]*)""")]
+    private static partial Regex NameLiteral();
+
+    [GeneratedRegex(@"(?:TryGetValue|GetValueOrDefault|ContainsKey|BFlag|oNumbers\.\w+)\(\s*""([a-z][a-z0-9-]*)""")]
+    private static partial Regex DirectRead();
+}

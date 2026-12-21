@@ -218,8 +218,9 @@ public sealed class NumberOptionsTests : IDisposable
     public void Command_RefusesAValueThatIsNotANumber_WithExitCode2_AndWritesNothing(
         string[] aCommand, string strOption, char chKind)
     {
-        // The last value given for an option is the one read, so a required
-        // option already in aCommand is replaced by the value under test.
+        // An option is given once (ADR-0030), so where aCommand already
+        // carries the option under test, its value there is the one replaced.
+        int nGiven = Array.IndexOf(aCommand, $"--{strOption}");
         string[] aNotText = ["2,5", "abc", "2.5mm", ""];
         string[] aNotFinite = chKind switch
         {
@@ -232,8 +233,10 @@ public sealed class NumberOptionsTests : IDisposable
 
         foreach (string strValue in (string[])[.. aNotText, .. aNotFinite, .. aNotWhole])
         {
-            (int nExit, string strOut, string strError) =
-                CommandLineRunner.Run([.. aCommand, .. aStores, $"--{strOption}", strValue]);
+            string[] aArgs = nGiven >= 0
+                ? [.. aCommand[..(nGiven + 1)], strValue, .. aCommand[(nGiven + 2)..], .. aStores]
+                : [.. aCommand, .. aStores, $"--{strOption}", strValue];
+            (int nExit, string strOut, string strError) = CommandLineRunner.Run(aArgs);
 
             string strCase = $"{aCommand[0]} --{strOption} '{strValue}': exit {nExit}, stderr: {strError}";
             Assert.True(nExit == 2, strCase);
