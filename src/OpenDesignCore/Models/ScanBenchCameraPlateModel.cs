@@ -311,7 +311,7 @@ public static class ScanBenchCameraPlateModel
         if (!(p.HoleClearanceMm > 0))
         {
             throw new ArgumentException(
-                $"{StrModelId}: HoleClearanceMm must be > 0. A hole exactly the screw's size is "
+                $"{StrModelId}: holeClearanceMm must be > 0. A hole exactly the screw's size is "
                 + "a press fit, which this model does not claim to make.");
         }
         if (!(p.RibWidthMm > 0) || !(p.RibHeightMm > 0) || !float.IsFinite(p.RibFaceOffsetMm))
@@ -336,7 +336,7 @@ public static class ScanBenchCameraPlateModel
         if (p.ReachMm < p.TripodHeadDiameterMm / 2f)
         {
             throw new ArgumentException(
-                $"{StrModelId}: ReachMm {p.ReachMm} mm is less than half the tripod screw's "
+                $"{StrModelId}: reachMm {p.ReachMm} mm is less than half the tripod screw's "
                 + $"head, {p.TripodHeadDiameterMm / 2f} mm. The head would land on the extrusion.");
         }
 

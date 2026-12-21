@@ -39,7 +39,7 @@ public static class EnclosureShellModel
     public static Voxels VoxBuild(Library oLib, EnclosureShellParams oParams, float fVoxelSizeMm)
     {
         if (oParams.ClearanceMm < 0 || oParams.WallMm <= 0)
-            throw new ArgumentException("ClearanceMm must be >= 0 and WallMm > 0.");
+            throw new ArgumentException("The clearance must be >= 0 and the wall > 0 (--clearance-mm and --wall-mm; clearanceMm and wallMm over MCP).");
 
         if (fVoxelSizeMm > FResolutionFloorMm(oParams.WallMm))
         {

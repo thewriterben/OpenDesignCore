@@ -115,7 +115,7 @@ public static class ScanBenchWasherModel
         if (!(p.HoleClearanceMm > 0))
         {
             throw new ArgumentException(
-                $"{StrModelId}: HoleClearanceMm must be > 0. A hole exactly the screw's size is "
+                $"{StrModelId}: holeClearanceMm must be > 0. A hole exactly the screw's size is "
                 + "a press fit, which this model does not claim to make.");
         }
         if (!(FRingWidthMm(p) > 0))

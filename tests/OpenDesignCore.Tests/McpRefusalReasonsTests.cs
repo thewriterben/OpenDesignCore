@@ -103,7 +103,7 @@ public sealed class McpRefusalReasonsTests : IDisposable
     /// the sentence asserted here.
     /// </summary>
     [Theory]
-    [InlineData(0.5, -1.0, "ClearanceMm must be >= 0 and WallMm > 0.")]
+    [InlineData(0.5, -1.0, "The clearance must be >= 0 and the wall > 0 (--clearance-mm and --wall-mm; clearanceMm and wallMm over MCP).")]
     [InlineData(3.0, 2.4, "exceeds the resolution floor 1.2 mm")]
     public async Task AModelsRefusalReachesTheCaller(double fVoxelMm, double fWallMm, string strReason)
     {
@@ -342,6 +342,51 @@ public sealed class McpRefusalReasonsTests : IDisposable
         Assert.Contains("Scan file not found", StrText(oResult));
     }
 
+    // ── A reason names what the caller typed ───────────────────────────
+
+    /// <summary>
+    /// Until 2026-12-21 this reason told an MCP caller to give
+    /// <c>--scale-ref-span</c>, an option only the command line has. The span
+    /// is checked before the mesh is read, so no scan file is needed.
+    /// </summary>
+    [Fact]
+    public async Task RunCradle_PhotogrammetryWithAReferenceAndNoSpan_NamesTheMcpArgument()
+    {
+        CallToolResult oResult = await OCallAsync(
+            "run_cradle", OCradle(("scanOrigin", "photogrammetry"), ("scaleReference", StrMeasuredReference)));
+
+        Assert.True(oResult.IsError);
+        Assert.Contains("(--scale-ref-span; scaleReferenceSpan over MCP)", StrText(oResult));
+        AssertNothingWasWritten();
+    }
+
+    /// <summary>
+    /// Until 2026-12-21 this reason named the C# property <c>MarginMm</c>;
+    /// the caller typed <c>marginMm</c>.
+    /// </summary>
+    [Fact]
+    public async Task RunModulePlate_ANegativeMargin_NamesTheMcpArgument()
+    {
+        TestRegistry.StrWriteEntry(
+            _strRegistry, "electronic", "test-board.json", ModulePlateTests.OTestRecord().ToJsonString());
+
+        CallToolResult oResult = await OCallAsync("run_module_plate", new()
+        {
+            ["partId"] = ModulePlateTests.StrTestId,
+            ["plateThicknessMm"] = 3.0,
+            ["marginMm"] = -1.0,
+            ["postHeightMm"] = 5.0,
+            ["postDiameterMm"] = 8.0,
+            ["screwDiameterMm"] = 3.0,
+            ["holeClearanceMm"] = 0.5,
+            ["voxelMm"] = 0.5,
+        });
+
+        Assert.True(oResult.IsError);
+        Assert.Contains("the margin (--margin-mm; marginMm over MCP) must be 0 or more", StrText(oResult));
+        AssertNothingWasWritten();
+    }
+
     // ── The program itself ─────────────────────────────────────────────
 
     [Fact]
@@ -367,7 +412,7 @@ public sealed class McpRefusalReasonsTests : IDisposable
             ["wallMm"] = -1.0,
         });
         Assert.True(oRefused.IsError);
-        Assert.Contains("ClearanceMm must be >= 0 and WallMm > 0.", StrText(oRefused));
+        Assert.Contains("The clearance must be >= 0 and the wall > 0 (--clearance-mm and --wall-mm; clearanceMm and wallMm over MCP).", StrText(oRefused));
 
         CallToolResult oMissing = await oClient.CallToolAsync("run_enclosure", new Dictionary<string, object?> { ["voxelMm"] = 0.5 });
         Assert.True(oMissing.IsError);

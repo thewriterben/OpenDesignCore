@@ -155,11 +155,11 @@ public static class ModulePlateModel
                 $"{StrModelId}: plate thickness, post height, post diameter and screw diameter must be > 0.");
         }
         if (!(p.MarginMm >= 0))
-            throw new ArgumentException($"{StrModelId}: MarginMm must be 0 or more.");
+            throw new ArgumentException($"{StrModelId}: the margin (--margin-mm; marginMm over MCP) must be 0 or more.");
         if (!(p.HoleClearanceMm > 0))
         {
             throw new ArgumentException(
-                $"{StrModelId}: HoleClearanceMm must be > 0. A bore exactly the screw's size is "
+                $"{StrModelId}: the hole clearance (--hole-clearance-mm; holeClearanceMm over MCP) must be > 0. A bore exactly the screw's size is "
                 + "a press fit, which this model does not claim to make.");
         }
         // The checks above refuse NaN and every infinity but +Infinity, which is
