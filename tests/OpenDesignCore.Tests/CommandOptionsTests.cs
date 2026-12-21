@@ -444,6 +444,58 @@ public sealed partial class CommandOptionsTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// A scale reference that is refused is a fault in the command line, and
+    /// `run-cradle` now answers it with 2 as `compare` does. Until 2026-12-21
+    /// each of these returned 1, the code for a run that was made and failed
+    /// (measured on the build before the change). The scan file named here
+    /// does not exist and no refusal says so: each is made before the run
+    /// looks for it.
+    /// </summary>
+    [Theory]
+    [InlineData("photogrammetry", "nonsense", "5", "A scale reference is written")]
+    [InlineData("photogrammetry", "abc:block", "5", "'abc' is not a length in mm.")]
+    [InlineData("metrology-scan", "10: ", null, "its description is empty")]
+    [InlineData("photogrammetry", null, null, "Photogrammetry is scale-free by construction")]
+    [InlineData("photogrammetry", "10:gauge block", null, "must also say what it spans")]
+    [InlineData("cad-export", "10:gauge block", "5", "A measured span is only meaningful for photogrammetry")]
+    [InlineData("cad-export", "10:gauge block", null, "A CAD export's units are authoritative")]
+    public void RunCradle_RefusesAScaleReference_WithExitCode2_BeforeTheRun(
+        string strOrigin, string? strScaleRef, string? strSpan, string strExpected)
+    {
+        string[] aScaleRef = strScaleRef is null ? [] : ["--scale-ref", strScaleRef];
+        string[] aSpan = strSpan is null ? [] : ["--scale-ref-span", strSpan];
+
+        (int nExit, string strOut, string strError) = CommandLineRunner.Run(
+            [.. ACradleWithNoScan(strOrigin), .. aScaleRef, .. aSpan]);
+
+        Assert.True(nExit == 2, $"exit {nExit}, stderr: {strError}");
+        Assert.Contains(strExpected, strError);
+        Assert.DoesNotContain("Scan file not found", strError);
+        Assert.Equal("", strOut);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_strTempDir));
+    }
+
+    /// <summary>
+    /// The other side of the line: a command line with nothing wrong in it,
+    /// whose run then fails, still returns 1.
+    /// </summary>
+    [Fact]
+    public void RunCradle_WithAScanFileThatIsNotThere_StillReturns1()
+    {
+        (int nExit, _, string strError) = CommandLineRunner.Run(ACradleWithNoScan("metrology-scan"));
+
+        Assert.True(nExit == 1, $"exit {nExit}, stderr: {strError}");
+        Assert.Contains("Scan file not found", strError);
+    }
+
+    private string[] ACradleWithNoScan(string strOrigin) =>
+    [
+        "run-cradle", "--stl", Path.Combine(_strTempDir, "no-such-scan.stl"), "--units", "mm",
+        "--voxel-mm", "0.3", "--scan-origin", strOrigin,
+        "--artifacts", Path.Combine(_strTempDir, "artifacts"), "--ledger", Path.Combine(_strTempDir, "ledger.db"),
+    ];
+
     [GeneratedRegex(@"^(?:usage:|      ) OpenDesignCore ([a-z-]+) ")]
     private static partial Regex UsageHead();
 

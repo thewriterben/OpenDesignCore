@@ -139,26 +139,40 @@ if (args is ["run-cradle", ..])
     if (oNumbers.BRefused(Console.Error))
         return 2;
 
+    // `--scale` and a photogrammetry reference are two sources for one
+    // quantity (ADR-0020). Presence is what matters, not the value, so
+    // this checks the key rather than comparing against the 1.0 default.
+    if (eScanOrigin == OpenDesignCore.Import.EScanOrigin.Photogrammetry
+        && oOpts.ContainsKey("scale"))
+    {
+        Console.Error.WriteLine(
+            "--scale is refused for photogrammetry: the scale is derived from --scale-ref "
+            + "and --scale-ref-span (ADR-0020). Drop --scale, or declare the origin this "
+            + "mesh actually has.");
+        return 2;
+    }
+
+    // A scale reference that is refused is a fault in the command line, so it
+    // is read here, before the run, and returns 2 as `compare` does. Until
+    // 2026-12-21 it was read inside the run's try block and returned 1, the
+    // code for a run that was made and failed. The import makes the same
+    // check again (ScanImport), for a caller that does not come through here.
+    OpenDesignCore.Import.ScaleReference? oScaleRef;
     try
     {
-        OpenDesignCore.Import.ScaleReference? oScaleRef =
-            oOpts.TryGetValue("scale-ref", out string? strScaleRef)
-                ? OpenDesignCore.Import.ScaleReference.OParse(strScaleRef, fSpan)
-                : null;
+        oScaleRef = oOpts.TryGetValue("scale-ref", out string? strScaleRef)
+            ? OpenDesignCore.Import.ScaleReference.OParse(strScaleRef, fSpan)
+            : null;
+        OpenDesignCore.Import.ScanProvenance.Validate(eScanOrigin, oScaleRef);
+    }
+    catch (OpenDesignCore.Import.ImportValidationException e)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 2;
+    }
 
-        // `--scale` and a photogrammetry reference are two sources for one
-        // quantity (ADR-0020). Presence is what matters, not the value, so
-        // this checks the key rather than comparing against the 1.0 default.
-        if (eScanOrigin == OpenDesignCore.Import.EScanOrigin.Photogrammetry
-            && oOpts.ContainsKey("scale"))
-        {
-            Console.Error.WriteLine(
-                "--scale is refused for photogrammetry: the scale is derived from --scale-ref "
-                + "and --scale-ref-span (ADR-0020). Drop --scale, or declare the origin this "
-                + "mesh actually has.");
-            return 2;
-        }
-
+    try
+    {
         CradleRunResult oResult = CradleRun.Execute(
             strStlPath: strStl,
             eUnits: eUnits,

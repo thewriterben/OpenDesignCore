@@ -906,7 +906,7 @@ A tool method cannot make this check. By the time it runs, the SDK has dropped t
 
 **Context.** Each of the thirteen commands in `Program.cs` read its own words. Eleven used the same loop, which took the words two at a time as a name and a value, kept the last value given for a name, and never looked at an odd last word. `handoff` had its own loop, which made any `--name` followed by another `--name` (or by nothing) a flag. `validate-data` looked only for `--parts`. No command knew which names it reads: a name nothing asked for stayed in the dictionary unread.
 
-Measured 2026-12-21 on `main` at `a202f17`, `run-calibration-block --instrument-accuracy-mm 0.02 --voxel-mm 0.2` with one addition, each in an empty folder. The plain run makes a 40.00 x 60.00 mm block, artifact `sha256:b74407de`; `--x-mm 30` makes a 30.00 mm one, `sha256:f2aa11ee`.
+Measured on `main` at `a202f17`, `run-calibration-block --instrument-accuracy-mm 0.02 --voxel-mm 0.2` with one addition, each in an empty folder. The plain run makes a 40.00 x 60.00 mm block, artifact `sha256:b74407de`; `--x-mm 30` makes a 30.00 mm one, `sha256:f2aa11ee`.
 - `--xmm 30`: exit 0, the 40 mm block, `b74407de`. The width asked for was dropped.
 - `--x-mm` as the last word: exit 0, the 40 mm block.
 - `--x-mm 30 --x-mm 50`: exit 0, a 50 mm block (`sha256:13e64367`).
