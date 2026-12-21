@@ -137,7 +137,12 @@ if (args is ["run-cradle", ..])
 
     NumberOptions oNumbers = new(oOpts);
     float fPostScale = oNumbers.FSingleOr("scale", 1.0f);
-    float fClearanceMm = oNumbers.FSingleOr("clearance-mm", 0.30f);
+    // No default (ADR-0031): until 2026-12-21 this command used 0.30 mm and
+    // the MCP tool 0.40 mm, so the same scan gave two cradles by route.
+    float fClearanceMm = oNumbers.FSingleRequired(
+        "clearance-mm",
+        "--clearance-mm is required: the gap left around the scan on each side decides the fit "
+        + "and the cradle's resolution floor, and it takes no default (ADR-0031).");
     float fWallMm = oNumbers.FSingleOr("wall-mm", 2.40f);
     float fSplitFraction = oNumbers.FSingleOr("split", 0.45f);
     double? fSpan = oNumbers.FDouble("scale-ref-span");
@@ -1128,12 +1133,12 @@ Console.WriteLine();
 Console.WriteLine("usage: OpenDesignCore validate-data [dir] [--parts <dir>]");
 Console.WriteLine("       OpenDesignCore run-enclosure --voxel-mm <v> [--part <id>] [--clearance-mm <v>] [--wall-mm <v>]");
 Console.WriteLine("                                    [--data <dir>] [--parts <dir>] [--artifacts <dir>] [--ledger <path>]");
-Console.WriteLine("       OpenDesignCore run-cradle --stl <path> --units <mm|cm|m|in|ft> --voxel-mm <v>");
+Console.WriteLine("       OpenDesignCore run-cradle --stl <path> --units <mm|cm|m|in|ft> --voxel-mm <v> --clearance-mm <v>");
 Console.WriteLine("                                 --scan-origin <cad-export|metrology-scan|photogrammetry>");
 Console.WriteLine("                                 [--scale-ref <length-mm>:<what was measured, and how>]");
 Console.WriteLine("                                 [--scale-ref-span <span in file units>]   (required for photogrammetry;");
 Console.WriteLine("                                                                            scale is derived, --scale refused)");
-Console.WriteLine("                                 [--clearance-mm <v>] [--wall-mm <v>] [--split <0..1>] [--scale <f>]");
+Console.WriteLine("                                 [--wall-mm <v>] [--split <0..1>] [--scale <f>]");
 Console.WriteLine("                                 [--artifacts <dir>] [--ledger <path>]");
 Console.WriteLine("       OpenDesignCore run-calibration-block --instrument-accuracy-mm <v> --voxel-mm <v>");
 Console.WriteLine("                                            [--x-mm <v>] [--y-mm <v>] [--z-mm <v>] [--step-z-mm <v>]");

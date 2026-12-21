@@ -167,7 +167,11 @@ public sealed class NumberOptionsTests : IDisposable
     /// </summary>
     public static TheoryData<string[], string, char> NumberOptionsByCommand()
     {
-        string[] aCradle = ["run-cradle", "--stl", "scan.stl", "--units", "mm", "--voxel-mm", "0.3", "--scan-origin", "cad-export"];
+        string[] aCradle =
+        [
+            "run-cradle", "--stl", "scan.stl", "--units", "mm", "--voxel-mm", "0.3", "--clearance-mm", "0.3",
+            "--scan-origin", "cad-export",
+        ];
         string[] aCompare = ["compare", "--design", "design.stl", "--scan", "scan.stl", "--units", "mm", "--voxel-mm", "0.3"];
         // --nominal-step-z-mm belongs to the --measured form: given with --scan it
         // is refused for that before its value is read (ADR-0030).

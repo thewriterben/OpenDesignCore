@@ -5,7 +5,8 @@ using ModelContextProtocol.Server;
 namespace OpenDesignCore.Mcp;
 
 /// <summary>
-/// Refuses a tool call that carries an argument name the tool does not declare.
+/// Refuses a tool call that carries an argument name the tool does not declare,
+/// or that leaves out one the tool requires.
 /// </summary>
 /// <remarks>
 /// The SDK binds arguments to a tool method's parameters by exact name and
@@ -21,6 +22,15 @@ namespace OpenDesignCore.Mcp;
 /// <c>tools/list</c> publishes, so the check and the advertised contract are
 /// one list. A request filter is the one place that still holds the caller's
 /// names: by the time the tool method runs, the SDK has dropped them.
+/// </para>
+/// <para>
+/// A call that leaves a required argument out never reaches the tool method
+/// either: the SDK fails to bind it and answers "An error occurred invoking
+/// '...'." with no reason. Measured 2026-12-21 on the server built at
+/// <c>e052b57</c>: <c>run_enclosure</c> with only <c>voxelMm</c> got that
+/// sentence, while the server's own log named <c>partId</c>. The same schema
+/// lists which arguments are required, so the same filter names every one a
+/// call lacks (ADR-0031).
 /// </para>
 /// </remarks>
 public static class McpArgumentNames
@@ -39,9 +49,12 @@ public static class McpArgumentNames
     public static IMcpServerBuilder WithDeclaredArgumentNamesOnly(this IMcpServerBuilder oBuilder) =>
         oBuilder.WithRequestFilters(oFilters => oFilters.AddCallToolFilter(oNext => async (oContext, oCancel) =>
         {
-            if (oContext.MatchedPrimitive is McpServerTool oTool && oContext.Params?.Arguments is { Count: > 0 } oArguments)
+            if (oContext.MatchedPrimitive is McpServerTool oTool)
             {
-                Check(oTool.ProtocolTool.Name, oArguments.Keys, AStrDeclared(oTool.ProtocolTool.InputSchema));
+                string[] aGiven = oContext.Params?.Arguments?.Keys.ToArray() ?? [];
+                JsonElement oSchema = oTool.ProtocolTool.InputSchema;
+                Check(oTool.ProtocolTool.Name, aGiven, AStrDeclared(oSchema));
+                CheckRequired(oTool.ProtocolTool.Name, aGiven, AStrRequired(oSchema));
             }
             return await oNext(oContext, oCancel);
         }));
@@ -53,6 +66,35 @@ public static class McpArgumentNames
         && oProperties.ValueKind == JsonValueKind.Object
             ? oProperties.EnumerateObject().Select(oProperty => oProperty.Name).ToArray()
             : [];
+
+    /// <summary>The argument names a tool's input schema marks required, in the schema's order.</summary>
+    public static IReadOnlyList<string> AStrRequired(JsonElement oInputSchema) =>
+        oInputSchema.ValueKind == JsonValueKind.Object
+        && oInputSchema.TryGetProperty("required", out JsonElement oRequired)
+        && oRequired.ValueKind == JsonValueKind.Array
+            ? oRequired.EnumerateArray()
+                .Where(oName => oName.ValueKind == JsonValueKind.String)
+                .Select(oName => oName.GetString()!)
+                .ToArray()
+            : [];
+
+    /// <summary>
+    /// Throws a <see cref="McpGuardException"/> that names every required
+    /// argument the call does not carry, in the schema's order. An argument
+    /// counts as given when its name is in the call, whatever its value: a
+    /// value of the wrong type is a different fault, and this does not judge it.
+    /// </summary>
+    public static void CheckRequired(string strTool, IEnumerable<string> aGiven, IReadOnlyList<string> aRequired)
+    {
+        string[] aMissing = aRequired
+            .Where(strName => !aGiven.Contains(strName, StringComparer.Ordinal))
+            .ToArray();
+        if (aMissing.Length == 0) return;
+
+        throw new McpGuardException(
+            $"{strTool} needs {string.Join(", ", aMissing)}, which the call did not give. "
+            + "Nothing was run: a required argument takes no default.");
+    }
 
     /// <summary>
     /// Throws a <see cref="McpGuardException"/> when any given argument is

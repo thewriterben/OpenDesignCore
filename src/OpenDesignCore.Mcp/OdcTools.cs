@@ -340,10 +340,10 @@ public sealed class OdcTools
         [Description("Path to the scan STL, relative to the working root.")] string stlPath,
         [Description("Units the scan is in: mm, cm, m, in, or ft. AUTO is refused.")] string units,
         [Description("Voxel size in mm. Required; no default.")] double voxelMm,
+        [Description("Clearance around the scan per side in mm. Required; no default: the fit and the cradle's resolution floor both follow from it.")] double clearanceMm,
         [Description("How the mesh came to exist: 'cad-export' (units authoritative), 'metrology-scan' (instrument established scale), or 'photogrammetry' (scale-free — requires scaleReference). Required; no default.")] string scanOrigin = "",
         [Description("What established absolute scale, as '<length-mm>:<what was measured, and how>', e.g. '10.0:gauge block across the turntable, digital caliper'. Required for photogrammetry; refused for cad-export.")] string scaleReference = "",
-        [Description("What that reference spans in the mesh file's own coordinates, before units. Required for photogrammetry — it and the reference's length DERIVE the scale, so no scale is taken separately. Refused for other origins.")] double scaleReferenceSpan = 0,
-        [Description("Clearance around the scan per side in mm (default 0.40).")] double clearanceMm = 0.40,
+        [Description("What that reference spans in the mesh file's own coordinates, before units. Required for photogrammetry — it and the reference's length DERIVE the scale, so no scale is taken separately. Refused for other origins.")] double? scaleReferenceSpan = null,
         [Description("Wall thickness in mm (default 2.40).")] double wallMm = 2.40,
         [Description("Fraction of the scan height the cradle rises to, 0..1 (default 0.45).")] double splitFraction = 0.45)
     {
@@ -374,15 +374,23 @@ public sealed class OdcTools
         {
             oScaleRef = string.IsNullOrWhiteSpace(scaleReference)
                 ? null
-                : ScaleReference.OParse(
-                    scaleReference,
-                    scaleReferenceSpan > 0 ? scaleReferenceSpan : null);
+                : ScaleReference.OParse(scaleReference, scaleReferenceSpan);
             ScanProvenance.Validate(eOrigin, oScaleRef);
         }
         catch (ImportValidationException e)
         {
             throw new McpGuardException(e.Message);
         }
+
+        // The span is carried by the reference, so with no reference it went
+        // nowhere: until 2026-12-21 the cradle was the same with it as without
+        // it (measured over stdio at e052b57). Asked after the check above,
+        // which has its own answer for photogrammetry with no reference. The
+        // command line refuses the same line (ADR-0030).
+        if (oScaleRef is null && scaleReferenceSpan is not null)
+            throw new McpGuardException(
+                "scaleReferenceSpan is given without scaleReference, so it would not be used: it is what the "
+                + "reference spans in the mesh file's own coordinates. Nothing was run.");
 
         string strStl = McpGuard.StrResolveInsideRoot(StrRoot, stlPath);
         CradleRunResult oResult = CradleRun.Execute(
@@ -938,12 +946,12 @@ public sealed class OdcTools
             staged_path = oResult.StagedStlPath,
             proposal_id = oResult.ProposalId,
             will_run = oResult.WillRun,
-            // Where it went, so a caller that tried to name an address (the SDK
-            // drops that argument unseen) can see it was not used.
+            // Where it went. The tool takes no address: a call that names
+            // one is refused before it reaches here (ADR-0029).
             studio_url = strStudioUrl,
             note = oResult.ProposalId.Length > 0
                 ? "Proposed only. A human must approve it in the AdvancedStudio dashboard."
-                : "Staged only. Slice it, then call again with gcode_filename to propose the print.",
+                : "Staged only. Slice it, then call again with gcodeFilename to propose the print.",
         });
     }
 }

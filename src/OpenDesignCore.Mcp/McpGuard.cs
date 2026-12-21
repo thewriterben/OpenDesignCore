@@ -11,8 +11,15 @@ namespace OpenDesignCore.Mcp;
 /// this surface had ever made — unoffered part, run not found, AUTO units,
 /// voxel budget — had arrived as that one sentence since 2026-08-15. A refusal
 /// nobody can read is silent degradation wearing an error's clothes.
+/// <para>
+/// The SDK copies the message and nothing else, so a refusal made from
+/// another exception carries that exception as its inner one: the caller
+/// reads the reason, and the server's log still names the type that was
+/// thrown and where (ADR-0031).
+/// </para>
 /// </summary>
-public sealed class McpGuardException(string strMessage) : McpException(strMessage);
+public sealed class McpGuardException(string strMessage, Exception? oCause = null)
+    : McpException(strMessage, oCause);
 
 /// <summary>
 /// Resource guards for the agent-facing surface. A caller that can name a
